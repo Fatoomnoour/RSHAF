@@ -1776,6 +1776,7 @@ function renderSupVisitsPage(body, selectedWeek){
     '<div><div style="font-size:12px;font-weight:600;">'+( selectedWeek&&selectedWeek!==getWeekKey()?'الأسبوع المحدد':'هذا الأسبوع')+'</div><div style="font-size:11px;color:#8E8E93;">'+getWeekLabelForKey(week)+'</div></div>'+
     '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+done+'/'+effectiveTarget+'</div><div style="font-size:10px;color:#8E8E93;">زيارة</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+pctColor+';border-radius:4px;"></div></div></div>';
+  h+='<div style="margin-top:8px;margin-bottom:12px;">'+((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="pending";})?'<div style="background:#FFFBEB;border-radius:7px;padding:6px 10px;font-size:11px;color:#92400E;">⏳ طلب قيد المراجعة</div>':((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="approved";})?'<div style="background:#ECFDF5;border-radius:7px;padding:6px 10px;font-size:11px;color:#065F46;font-weight:600;">✓ موافق على الإعفاء</div>':'<button onclick="openExemptRequestFn()" style="width:100%;padding:7px;background:#F9F9FB;color:#636366;border:1px dashed #C7C7CC;border-radius:7px;font-size:11px;cursor:pointer;">⚡ طلب إعفاء من زيارة</button>'))+'</div>';
   if(!branches.length){h+='<div class="empty-st"><div style="font-size:36px;">🗺️</div><div style="font-size:13px;margin-top:10px;">لا توجد فروع</div></div>';body.innerHTML=h;return;}
   h+='<div class="sechd">الفروع — اضغط لتسجيل</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">';
   branches.forEach(function(b,i){
@@ -2892,6 +2893,9 @@ function isReportOnTime(reportDate, savedAt){
   var rDate = new Date(reportDate + 'T00:00:00');
   var deadline = new Date(rDate);
   deadline.setDate(rDate.getDate() + 2); // يوم التقرير + 24 ساعة = بداية اليوم الثاني التالي
+  // قفل الأسبوع: الجمعة 12 ظهراً
+  var fri=new Date(rDate);fri.setDate(rDate.getDate()+((5-rDate.getDay()+7)%7));fri.setHours(12,0,0,0);
+  if(rDate.getDay()!==5 && fri<deadline) deadline=fri;
   var saved = new Date(savedAt);
   return saved < deadline;
 }
