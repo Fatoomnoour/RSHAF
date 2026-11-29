@@ -404,7 +404,13 @@ function doLogin(){
         p=''; upd();
       }
     };
-    if(emps.length===0){loadEmpsOnly(tryLogin);}
+    if(emps.length===0){
+      loadEmpsOnly(tryLogin).catch(function(e){
+        document.getElementById('pdisp').classList.add('err');
+        document.getElementById('lerr').textContent='تعذّر الاتصال بالخادم — '+(e&&e.message||'')+'. حاول بعد قليل';
+        p='';upd();
+      });
+    }
     else{tryLogin();}
   }
 }
@@ -415,41 +421,127 @@ function doLogout(){p='';upd();curRole='super';curUser=null;go('pg-login');}
 function go(id){var el=document.getElementById(id);if(!el){console.error('Page not found:',id);return;}document.querySelectorAll('.pg').forEach(function(x){x.classList.remove('on');});el.classList.add('on');}
 
 // ── FIREBASE ──
-async function fbGet(col){
-  var allDocs=[];
-  var pageToken='';
-  for(var p=0;p<50;p++){ // حد أقصى احترازي 50 صفحة = 50,000 مستند
-    var url=FB+'/'+col+'?key='+KEY+'&pageSize=300'+(pageToken?'&pageToken='+pageToken:'');
-    var r=await fetch(url);
-    var d=await r.json();
-    if(d.documents)allDocs=allDocs.concat(d.documents);
+// طبقة موحّدة: إعادة محاولة عند 429/أخطاء الشبكة، رسالة واضحة، كاش بالذاكرة، وجلب السجل الحديث فقط
+var FB_TTL=3*60*1000;          // مدة صلاحية الكاش (3 دقائق) — بعدها يُعاد الجلب عند الحاجة
+var FB_HISTORY_MONTHS=13;      // المجموعات الكبيرة تُجلب لآخر 13 شهراً فقط (قوائم الأشهر تصل 12 شهراً)
+var FB_DATED={visits2:1,dailyReports:1,empEvals:1,branchEvals:1,housingEvals:1,warehouseEvals:1};
+var _fbCache={};
+
+function fbToast(msg,kind){
+  var t=document.getElementById('fb-toast');
+  if(!msg){if(t)t.style.display='none';return;}
+  if(!t){
+    t=document.createElement('div');t.id='fb-toast';
+    t.style.cssText='position:fixed;left:12px;right:12px;bottom:16px;z-index:99999;padding:12px 14px;border-radius:12px;font-size:13px;font-weight:600;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.18);direction:rtl;';
+    t.onclick=function(){t.style.display='none';};
+    document.body.appendChild(t);
+  }
+  t.style.background=kind==='err'?'#FEF2F2':'#FFFBEB';
+  t.style.color=kind==='err'?'#B91C1C':'#92400E';
+  t.style.border='1px solid '+(kind==='err'?'#FCA5A5':'#FCD34D');
+  t.textContent=msg;t.style.display='block';
+  clearTimeout(t._h);if(kind==='err')t._h=setTimeout(function(){t.style.display='none';},8000);
+}
+// أي خطأ Firebase غير معالج: أظهر الرسالة وأعد تفعيل أزرار الحفظ حتى يعيد المستخدم المحاولة
+window.addEventListener('unhandledrejection',function(ev){
+  var e=ev.reason;if(!e||!e.fb)return;
+  ev.preventDefault();
+  fbToast('⚠️ '+e.message+' — لم يتم الحفظ/التحميل، حاول مرة أخرى','err');
+  ['fok','save-rpt-btn'].forEach(function(id){var b=document.getElementById(id);if(b){b.disabled=false;if(/جاري/.test(b.textContent))b.textContent='إعادة المحاولة';}});
+});
+
+async function _fbFetch(url,opts){
+  var delays=[1000,2500,5000,10000];
+  for(var a=0;;a++){
+    var r=null;
+    try{r=await fetch(url,opts);}catch(e){r=null;}
+    if(r&&r.ok){
+      if(a>0)fbToast('');
+      var txt=await r.text();return txt?JSON.parse(txt):{};
+    }
+    var retriable=!r||r.status===429||r.status>=500;
+    if(retriable&&a<delays.length){
+      fbToast(r&&r.status===429?'⏳ ضغط على الخادم، جاري إعادة المحاولة...':'⏳ مشكلة في الاتصال، جاري إعادة المحاولة...','warn');
+      await new Promise(function(res){setTimeout(res,delays[a]);});
+      continue;
+    }
+    var detail='';try{var j=await r.json();detail=j&&j.error&&j.error.message||'';}catch(_){}
+    var msg=!r?'تعذّر الاتصال بالإنترنت':r.status===429?'تجاوز حد الاستخدام في Firebase (429)':'خطأ من الخادم ('+r.status+')';
+    var err=new Error(msg);err.fb=true;err.status=r?r.status:0;err.detail=detail;
+    console.error('Firebase:',msg,detail,url);
+    throw err;
+  }
+}
+function _fbDoc(doc){
+  var o=Object.assign({id:doc.name.split('/').pop()},parseDoc(doc));
+  // وقت إنشاء المستند من خادم Firebase (لا يتأثر بساعة الجوال) — غير قابل للعدّ حتى لا يُحفظ مع البيانات
+  Object.defineProperty(o,'_createTime',{value:doc.createTime||'',enumerable:false,writable:true});
+  return o;
+}
+function _fbSince(){var n=new Date();return fmtDate(new Date(n.getFullYear(),n.getMonth()-FB_HISTORY_MONTHS+1,1));}
+async function _fbList(col){
+  var all=[],pageToken='';
+  for(var pg=0;pg<50;pg++){
+    var d=await _fbFetch(FB+'/'+col+'?key='+KEY+'&pageSize=300'+(pageToken?'&pageToken='+encodeURIComponent(pageToken):''));
+    if(d.documents)all=all.concat(d.documents);
     if(!d.nextPageToken)break;
     pageToken=d.nextPageToken;
   }
-  return allDocs.map(function(doc){return Object.assign({id:doc.name.split('/').pop()},parseDoc(doc));});
+  return all.map(_fbDoc);
 }
+async function _fbQueryDated(col){
+  var body={structuredQuery:{from:[{collectionId:col}],where:{fieldFilter:{field:{fieldPath:'date'},op:'GREATER_THAN_OR_EQUAL',value:{stringValue:_fbSince()}}}}};
+  var res=await _fbFetch(FB+':runQuery?key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return (res||[]).filter(function(x){return x&&x.document;}).map(function(x){return _fbDoc(x.document);});
+}
+// fbGet(col) — يعيد نسخة من القائمة (الكائنات نفسها مشتركة مع الكاش). {fresh:true} لتجاوز الكاش.
+async function fbGet(col,opt){
+  var c=_fbCache[col];
+  if(c&&c.docs&&!(opt&&opt.fresh)&&Date.now()-c.t<FB_TTL)return c.docs.slice();
+  if(c&&c.p)return (await c.p).slice();
+  var p=(FB_DATED[col]?_fbQueryDated(col):_fbList(col)).then(function(docs){
+    _fbCache[col]={t:Date.now(),docs:docs};return docs;
+  },function(e){if(_fbCache[col])delete _fbCache[col].p;throw e;});
+  _fbCache[col]=Object.assign({},c||{},{p:p});
+  return (await p).slice();
+}
+function fbInvalidate(col){if(col)delete _fbCache[col];else _fbCache={};}
+function _fbCacheDocs(col){var c=_fbCache[col];return c&&c.docs?c.docs:null;}
 async function fbAdd(col,data){
-  var r=await fetch(FB+'/'+col+'?key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toF(data)})});
-  return await r.json();
+  var r=await _fbFetch(FB+'/'+col+'?key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toF(data)})});
+  var docs=_fbCacheDocs(col);
+  if(docs&&r&&r.name)docs.push(_fbDoc({name:r.name,fields:toF(data),createTime:r.createTime}));
+  return r;
 }
 async function fbUp(col,id,data){
-  // استخدام updateMask لتحديث حقول محددة فقط بدون حذف الباقي
+  // updateMask لتحديث الحقول المرسلة فقط بدون حذف الباقي
   var fs=toF(data);
   var keys=Object.keys(fs);
-  var mask=keys.map(function(k){return 'fields.'+k;}).join(',');
-  var url=FB+'/'+col+'/'+id+'?key='+KEY+(mask?'&'+keys.map(function(k){return 'updateMask.fieldPaths='+encodeURIComponent(k);}).join('&'):'');
-  var r=await fetch(url,{
-    method:'PATCH',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({fields:fs})
-  });
-  return await r.json();
+  var url=FB+'/'+col+'/'+id+'?key='+KEY+(keys.length?'&'+keys.map(function(k){return 'updateMask.fieldPaths='+encodeURIComponent(k);}).join('&'):'');
+  var r=await _fbFetch(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:fs})});
+  var docs=_fbCacheDocs(col);
+  if(docs){
+    var fresh=_fbDoc({name:r.name||(col+'/'+id),fields:fs,createTime:r.createTime});
+    var ex=docs.find(function(d){return d.id===id;});
+    if(ex){Object.keys(fresh).forEach(function(k){if(k!=='id')ex[k]=fresh[k];});if(r.createTime)ex._createTime=r.createTime;}
+    else docs.push(_fbDoc(r.name?r:{name:col+'/'+id,fields:fs}));
+  }
+  return r;
 }
-async function fbDel(col,id){await fetch(FB+'/'+col+'/'+id+'?key='+KEY,{method:'DELETE'});}
+async function fbDel(col,id){
+  await _fbFetch(FB+'/'+col+'/'+id+'?key='+KEY,{method:'DELETE'});
+  var c=_fbCache[col];if(c&&c.docs)c.docs=c.docs.filter(function(d){return d.id!==id;});
+}
 
+// حماية XSS: كل نص قادم من Firestore تُستبدل فيه الرموز القادرة على كسر HTML/JS برموز مشابهة بصرياً.
+// يعمل في كل السياقات (innerHTML، value="..."، onclick='...') ولا يغيّر شكل النص العربي.
+var _SAFE_MAP={'<':'\u2039','>':'\u203A','"':'\u201D',"'":'\u2019','\\':'\u2216','`':'\u02CB'};
+function _safeStr(x){return typeof x==='string'?x.replace(/[<>"'\\`]/g,function(c){return _SAFE_MAP[c];}):x;}
+// للنصوص التي يُدخلها المستخدم وتُعرض قبل إعادة التحميل
+function esc(x){return x==null?'':String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function parseVal(v){
   if(!v)return '';
-  if(v.stringValue!==undefined)return v.stringValue;
+  if(v.stringValue!==undefined)return _safeStr(v.stringValue);
   if(v.integerValue!==undefined)return parseFloat(v.integerValue);
   if(v.doubleValue!==undefined)return parseFloat(v.doubleValue);
   if(v.booleanValue!==undefined)return v.booleanValue;
@@ -506,7 +598,8 @@ async function loadAll(){
     fbGet('tasks'),
     fbGet('waRecords'),
     fbGet('empIssues'),
-    fbGet('branchTransferLog')
+    fbGet('branchTransferLog'),
+    fbGet('subTransferLog')
   ]);
   emps=results[0];
   subs=results[1];
@@ -530,6 +623,8 @@ async function loadAll(){
   else if(!window._warehouseSettings)window._warehouseSettings={supId:'',evalCount:1};
   window._housingEvals=results[8]||[];
   window._branchTransferLog=results[12]||[];
+  window._subTransferLog=results[13]||[];
+  await loadExemptions();
   
   await initBranchData();
   
@@ -760,36 +855,27 @@ function moveSub(id,name){
 async function doMove(id){
   var nid=document.getElementById('ns').value;
   var sup=emps.find(function(e){return e.id===nid;});
+  if(!nid){alert('اختر المشرف الجديد');return;}
+  var prevSup=((subs.find(function(x){return x.id===id;}))||{}).supervisorId||'';
+  if(prevSup===nid){closeM();return;}
   var btn=document.getElementById('fok');if(btn)btn.disabled=true;
   // نقل الموظف
   await fbUp('subEmployees',id,{supervisorId:nid||'',supervisorName:sup?sup.name:''});
   var i=subs.findIndex(function(x){return x.id===id;});
   if(i!==-1){subs[i].supervisorId=nid;subs[i].supervisorName=sup?sup.name:'';}
-  // تحديث supervisorId في تقييمات الموظفين السابقة (empEvals)
-  if(nid&&sup){
-    var allEvals=await fbGet('empEvals');
-    var toUpdate=allEvals.filter(function(e){return e.subId===id&&e.supervisorId!==nid;});
-    for(var j=0;j<toUpdate.length;j++){
-      await fbUp('empEvals',toUpdate[j].id,{supervisorId:nid,supervisorName:sup.name});
-    }
-    // تحديث الكاش المحلي
-    if(window._empEvals){
-      window._empEvals.forEach(function(e){
-        if(e.subId===id){e.supervisorId=nid;e.supervisorName=sup.name;}
-      });
-    }
-  }
+  // سجل النقل — التقييمات السابقة تبقى للمشرف القديم ولا تُعدَّل
+  var logRec={subId:id,subName:(subs[i]||{}).name||'',fromSupId:prevSup,toSupId:nid||'',date:bizDate(),ts:Date.now()};
+  await fbAdd('subTransferLog',logRec);
+  (window._subTransferLog=window._subTransferLog||[]).push(logRec);
   closeM();renderSubs();if(curEmp)openDet(curEmp);
 }
 
 // ── LEAVE ──
-function isOnLeave(sub){if(!sub.leaveStart||!sub.leaveEnd)return false;var now=new Date();now.setHours(0,0,0,0);var s=new Date(sub.leaveStart),e=new Date(sub.leaveEnd);return now>=s&&now<=e;}
-function leaveTxt(sub){if(!sub.leaveStart||!sub.leaveEnd)return'';return'إجازة: '+sub.leaveStart+' ← '+sub.leaveEnd;}
 function setLeave(id,name){
   window._leaveId=id;
   showM('<div class="shtitle">إجازة '+name+'</div>'+
-    '<label class="flbl">بداية الإجازة</label><input class="finp" id="ls" type="date" value="'+new Date().toISOString().slice(0,10)+'"/>'+
-    '<label class="flbl">نهاية الإجازة</label><input class="finp" id="le" type="date" value="'+new Date().toISOString().slice(0,10)+'"/>'+
+    '<label class="flbl">بداية الإجازة</label><input class="finp" id="ls" type="date" value="'+bizDate()+'"/>'+
+    '<label class="flbl">نهاية الإجازة</label><input class="finp" id="le" type="date" value="'+bizDate()+'"/>'+
     '<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button>'+
     '<button class="fok" id="fok" onclick="saveLeave(\''+id+'\')">تأكيد</button></div>');
 }
@@ -797,13 +883,12 @@ async function saveLeave(id){
   var s=document.getElementById('ls').value,e=document.getElementById('le').value;
   if(!s||!e){alert('حدد التاريخين');return;}
   document.getElementById('fok').disabled=true;
-  await fbUp('subEmployees',id,{leaveStart:s,leaveEnd:e});
-  var i=subs.findIndex(function(x){return x.id===id;});if(i!==-1){subs[i].leaveStart=s;subs[i].leaveEnd=e;}
+  if(e<s){alert('نهاية الإجازة قبل بدايتها');document.getElementById('fok').disabled=false;return;}
+  await _saveSubLeave(id,s,e);
   closeM();renderSubs();if(curEmp)openDet(curEmp);
 }
 async function cancelLeave(id){
-  await fbUp('subEmployees',id,{leaveStart:'',leaveEnd:''});
-  var i=subs.findIndex(function(x){return x.id===id;});if(i!==-1){subs[i].leaveStart='';subs[i].leaveEnd='';}
+  await _cancelSubLeave(id);
   renderSubs();if(curEmp)openDet(curEmp);
 }
 
@@ -866,15 +951,43 @@ function handleAdminBranchClick(el){
 }
 
 // ── LEAVE HELPERS ──
-function isOnLeave(sub){
-  if(!sub.leaveStart||!sub.leaveEnd)return false;
-  var now=new Date();now.setHours(0,0,0,0);
-  var s=new Date(sub.leaveStart),e=new Date(sub.leaveEnd);
-  return now>=s&&now<=e;
+// ── الإجازات ──
+// سجل الإجازات يُحفظ في leaves[] (حتى يبقى تقييم الأشهر الماضية صحيحاً)، والإجازة الحالية في leaveStart/leaveEnd
+function subLeaves(sub){
+  var l=(Array.isArray(sub&&sub.leaves)?sub.leaves:[]).filter(function(x){return x&&x.start&&x.end;}).map(function(x){return{start:x.start,end:x.end};});
+  if(sub&&sub.leaveStart&&sub.leaveEnd&&!l.some(function(x){return x.start===sub.leaveStart;}))l.push({start:sub.leaveStart,end:sub.leaveEnd});
+  return l;
+}
+function isOnLeave(sub,ds){
+  var d=ds||bizDate();
+  return subLeaves(sub).some(function(x){return d>=x.start&&d<=x.end;});
+}
+function leaveOverlapsRange(sub,from,to){
+  return subLeaves(sub).some(function(x){return x.start<=to&&x.end>=from;});
 }
 function leaveTxt(sub){
   if(!sub.leaveStart||!sub.leaveEnd)return'';
   return 'إجازة: '+sub.leaveStart+' ← '+sub.leaveEnd;
+}
+async function _saveSubLeave(id,s,e){
+  var sub=subs.find(function(x){return x.id===id;})||{};
+  var hist=subLeaves(sub).filter(function(x){return x.start!==s&&x.start!==sub.leaveStart;});
+  hist.push({start:s,end:e});
+  await fbUp('subEmployees',id,{leaveStart:s,leaveEnd:e,leaves:hist});
+  sub.leaveStart=s;sub.leaveEnd=e;sub.leaves=hist;
+}
+async function _cancelSubLeave(id){
+  var sub=subs.find(function(x){return x.id===id;})||{};
+  var today=bizDate(),y=_ymd(today);y.setDate(y.getDate()-1);var yesterday=_fmt(y);
+  var hist=subLeaves(sub).map(function(x){
+    if(x.start===sub.leaveStart){
+      if(x.start>yesterday)return null;            // لم تبدأ بعد → تُلغى بالكامل
+      if(x.end>yesterday)return{start:x.start,end:yesterday}; // قُطعت → تنتهي أمس
+    }
+    return x;
+  }).filter(Boolean);
+  await fbUp('subEmployees',id,{leaveStart:'',leaveEnd:'',leaves:hist});
+  sub.leaveStart='';sub.leaveEnd='';sub.leaves=hist;
 }
 
 // ── HOME (SUPER) ──
@@ -924,22 +1037,14 @@ function renderVisits(){
     var vd=new Date((v.date||'')+'T00:00:00');
     return vd>=wkSat&&vd<=wkFri;
   });
-  var done=0; var weekTarget_calc=0;
-  branches.forEach(function(b,i){
-    var brV=weekVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
-    var mV=brV.filter(function(v){return v.time==='morning';}).length;
-    var eV=brV.filter(function(v){return v.time==='evening';}).length;
-    var tM=b.targetMorning||0; var tE=b.targetEvening||0;
-    done+=Math.min(mV,tM)+Math.min(eV,tE);
-    weekTarget_calc+=tM+tE;
-  });
-  var effectiveTarget=weekTarget_calc||emp.weeklyVisits||1;
-  // تطبيق الإعفاء — كل يوم معفى يُحسب كنسبة من الهدف الأسبوعي
+  // نفس حساب التقييم الشهري: ملكية الفروع + startDate + الإعفاء (كل يوم = 1/6 من الهدف)
+  var _vc=calcVisitsRange(emp,wkSat,wkFri,week);
+  var done=_vc.counted,weekTarget_calc=_vc.target;
+  var effectiveTarget=weekTarget_calc||1;
   var exemptDaysArr=xGetDays(empId,week);
-  console.log('exempt check:',empId,week,exemptDaysArr,_exemptions);
-  var exemptCredit=exemptDaysArr.length>0?Math.round(effectiveTarget*(exemptDaysArr.length/7)):0;
-  var effectiveDone=Math.min(effectiveTarget,done+exemptCredit);
-  var pct=Math.min(100,Math.round(effectiveDone/effectiveTarget*100));
+  var exemptCredit=_vc.exemptCredit;
+  var effectiveDone=_vc.effectiveDone;
+  var pct=weekTarget_calc?_vc.pct:0;
   var pctColor=pct>=100?'#34C759':pct>=50?'#FF9500':'#5046E5';
   window._supEmpId=emp.id;window._supWeekKey=week;
   var h='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
@@ -1061,20 +1166,20 @@ function _secDetailsHtml(sec,emp,year,month){
     if(de.workDaysInMonth>de.passedDays){
       h+='<div style="font-size:10px;color:#DC2626;padding:2px 0;">الأيام الناقصة: '+(de.workDaysInMonth-de.passedDays)+'</div>';
     }
+    if(de.late){
+      h+='<div style="font-size:10px;color:#DC2626;padding:2px 0;">⚠️ تقارير متأخرة (بعد 4 فجراً — لا تُحتسب): <b>'+de.late+'</b></div>';
+    }
+    h+='<div style="font-size:9px;color:#8E8E93;padding:2px 0;">المطلوب 6 تقارير أسبوعياً (يوم أوف واحد مرن)</div>';
   } else if(sec.label==='تقييمات الموظفين'){
-    var empSubs=subs.filter(function(s){return s.supervisorId===emp.id&&!s.isLabEmp;});
     var empEvalReq=emp.empEvalCount||1;
-    empSubs.forEach(function(sub){
-      var onLeave=isOnLeave(sub);
-      var done=(window._empEvals||[]).filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);}).length;
-      var needed=onLeave?0:empEvalReq;
-      var ok=onLeave||(done>=needed);
+    (evalEmpRating(emp,year,month).rows||[]).forEach(function(r){
+      var ok=r.required&&r.done>=empEvalReq;
       h+='<div style="display:flex;justify-content:space-between;font-size:10px;padding:2px 0;border-bottom:1px dotted #F2F2F7;">';
-      h+='<span style="color:#1C1C1E;">'+sub.name+(onLeave?' 🌴':'')+'</span>';
-      if(onLeave){
-        h+='<span style="color:#8E8E93;">إجازة</span>';
+      h+='<span style="color:'+(r.required?'#1C1C1E':'#8E8E93')+';">'+r.name+(r.onLeave?' 🌴':'')+'</span>';
+      if(!r.required){
+        h+='<span style="color:#8E8E93;">'+(r.onLeave?'إجازة — مستثنى':'منقول — مستثنى')+'</span>';
       } else {
-        h+='<span style="font-weight:700;color:'+(ok?'#16A34A':'#DC2626')+';">'+done+'/'+needed+'</span>';
+        h+='<span style="font-weight:700;color:'+(ok?'#16A34A':'#DC2626')+';">'+r.done+'/'+empEvalReq+'</span>';
       }
       h+='</div>';
     });
@@ -1361,7 +1466,7 @@ async function initBranchData(){
 // ── VISIT MODAL (ADMIN) ──
 function openVisitModal(empId,idx,brName,brId){
   window._vEmpId=empId; window._vIdx=parseInt(idx); window._vBrId=brId||'';
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var todayV=visitsList.filter(function(v){return v.empId===empId&&vMatchBranch(v,brId,idx)&&v.date===today;});
   var mc=todayV.filter(function(v){return v.time==='morning';}).length;
   var ec=todayV.filter(function(v){return v.time==='evening';}).length;
@@ -1446,19 +1551,20 @@ function renderAdminDailyHome(body){
   var savedReports=Object.values(dailyReports).filter(function(d){
     return d.empId===curEmpId&&d.isReport&&d.savedAt;
   }).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   h+='<button onclick="openNewAdminReport()" style="width:100%;padding:13px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:16px;">+ إنشاء تقرير جديد</button>';
   if(!savedReports.length){
     h+='<div class="empty-st"><div style="font-size:40px;">📋</div><div style="font-size:13px;margin-top:10px;">لا توجد تقارير محفوظة</div></div>';
   } else {
     h+='<div class="sechd">التقارير المحفوظة ('+savedReports.length+')</div>';
     savedReports.forEach(function(r){
-      var dateLabel=new Date(r.date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+      var dateLabel=_ymd(r.date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
       var isToday=r.date===today;
-      h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(isToday?'#5046E5':'#E5E5EA')+';padding:13px;margin-bottom:10px;">'+
+      var isLate=!isReportOnTime(r.date,reportUploadTime(r));
+      h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(isToday?'#5046E5':isLate?'#DC2626':'#E5E5EA')+';padding:13px;margin-bottom:10px;">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">'+
         '<div style="font-size:13px;font-weight:700;">'+dateLabel+'</div>'+
-        '<span style="font-size:16px;">✅</span></div>'+
+        rptStatusBadge(r)+'</div>'+
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'+
         '<button onclick="openExistingAdminReport(\''+r.empId+'\',\''+r.date+'\')" style="padding:9px;background:#F5F5FF;color:#5046E5;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">عرض / تعديل</button>'+
         '<button onclick="exportAdminReportByDate(\''+r.empId+'\',\''+r.date+'\')" style="padding:9px;background:#F2F2F7;color:#1C1C1E;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">🖨️ PDF</button>'+
@@ -1474,19 +1580,20 @@ function refreshAdminDailyList(){
   if(!sel||!body)return;
   var empId=sel.value;
   var savedReports=Object.values(dailyReports).filter(function(d){return d.empId===empId&&d.isReport&&d.savedAt;}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var reportsHtml='<div class="sechd">التقارير المحفوظة ('+savedReports.length+')</div>';
   if(!savedReports.length)reportsHtml='<div class="empty-st" style="padding:20px;"><div style="font-size:13px;color:#8E8E93;">لا توجد تقارير محفوظة</div></div>';
   else savedReports.forEach(function(r){
-    var dateLabel=new Date(r.date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
-    var onT=isReportOnTime(r.date,r.savedAt);
-    var savedTime=r.savedAt?new Date(r.savedAt).toLocaleString('ar',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}):'';
+    var dateLabel=_ymd(r.date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+    var upT=reportUploadTime(r);
+    var onT=isReportOnTime(r.date,upT);
+    var savedTime=upT?new Date(upT).toLocaleString('ar',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}):'';
     var borderColor=r.date===today?'#5046E5':onT?'#E5E5EA':'#DC2626';
     var statusBadge=onT?'<span style="color:#16A34A;font-size:12px;">✅ في الوقت</span>':'<span style="color:#DC2626;font-size:11px;font-weight:600;">⚠️ متأخر</span>';
     reportsHtml+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+borderColor+';padding:13px;margin-bottom:10px;">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'+
       '<div style="font-size:13px;font-weight:700;">'+dateLabel+'</div>'+statusBadge+'</div>'+
-      (!onT&&savedTime?'<div style="font-size:10px;color:#DC2626;margin-bottom:6px;">رُفع: '+savedTime+'</div>':'')+
+      (savedTime?'<div style="font-size:10px;color:'+(onT?'#8E8E93':'#DC2626')+';margin-bottom:6px;">رُفع: '+savedTime+(onT?'':' — آخر موعد: '+reportDeadline(r.date).toLocaleString('ar',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'})+' (لا يُحتسب)')+'</div>':'')+
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'+
       '<button onclick="openExistingAdminReport(\''+r.empId+'\',\''+r.date+'\')" style="padding:9px;background:#F5F5FF;color:#5046E5;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">عرض/تعديل</button>'+
       '<button onclick="exportAdminReportByDate(\''+r.empId+'\',\''+r.date+'\')" style="padding:9px;background:#F2F2F7;color:#1C1C1E;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">🖨️ PDF</button>'+
@@ -1508,7 +1615,7 @@ function openNewAdminReport(){
   var empSel=body.querySelector('#dr-emp-sel');
   var empId=empSel?empSel.value:(emps.length?emps[0].id:'');
   var empOpts=emps.map(function(e){return '<option value="'+e.id+'"'+(e.id===empId?' selected':'')+'>'+e.name+'</option>';}).join('');
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   body.innerHTML=
     '<button onclick="initDailyPage()" style="background:none;border:none;color:#5046E5;font-size:13px;cursor:pointer;margin-bottom:10px;">← رجوع</button>'+
     '<label class="flbl">المشرف</label><select class="finp" id="dr-emp">'+empOpts+'</select>'+
@@ -1556,8 +1663,17 @@ async function saveAdminReport(){
   PLATFORMS.forEach(function(pl){var sk='plt_'+pl.replace(/ /g,'_');data[sk]=(document.getElementById('rpt-'+sk)||{value:''}).value.trim();});
   var rptKey=empId+'_'+date+'_rpt';
   var ex=dailyReports[rptKey];
-  if(ex&&ex.id){await fbUp('dailyReports',ex.id,data);dailyReports[rptKey]=Object.assign(ex,data);}
-  else{var res=await fbAdd('dailyReports',data);var nid=res&&res.name?res.name.split('/').pop():'';dailyReports[rptKey]=Object.assign({id:nid},data);}
+  if(ex&&ex.id){
+    // التعديل لا يغيّر وقت الرفع الأول (يُحفظ وقت التعديل منفصلاً)
+    delete data.savedAt;data.editedAt=new Date().toISOString();
+    await fbUp('dailyReports',ex.id,data);dailyReports[rptKey]=Object.assign(ex,data);
+  }
+  else{
+    data.firstSavedAt=data.savedAt;
+    var res=await fbAdd('dailyReports',data);var nid=res&&res.name?res.name.split('/').pop():'';
+    var nr=Object.assign({id:nid},data);Object.defineProperty(nr,'_createTime',{value:res&&res.createTime||'',enumerable:false,writable:true});
+    dailyReports[rptKey]=nr;
+  }
   if(btn){btn.disabled=false;btn.textContent='✓ تم الحفظ';}
   var el2=document.getElementById('dr-content');
   if(el2){
@@ -1641,75 +1757,105 @@ function getMonthWeeks(year,month){
   while(cur<=lastDay){
     var wkStart=new Date(cur),wkEnd=new Date(cur);wkEnd.setDate(cur.getDate()+6);
     var effStart=wkStart<firstDay?firstDay:wkStart,effEnd=wkEnd>lastDay?lastDay:wkEnd;
-    var workDays=countWorkDaysInRange(effStart,effEnd);
-    if(workDays>0){
-      var wkKey=wkStart.getFullYear()+'-'+String(wkStart.getMonth()+1).padStart(2,'0')+'-'+String(wkStart.getDate()).padStart(2,'0');
-      weeks.push({wkKey:wkKey,start:effStart,end:effEnd,workDays:workDays,fullWeek:workDays>=6,ratio:workDays/6});
-    }
+    // الأسبوع الذي يعبر شهرين يُقسم بالأيام: جزء لكل شهر، وهدف كل جزء بنسبة أيامه (أيام/7)
+    var days=Math.round((effEnd-effStart)/864e5)+1;
+    var wkKey=wkStart.getFullYear()+'-'+String(wkStart.getMonth()+1).padStart(2,'0')+'-'+String(wkStart.getDate()).padStart(2,'0');
+    weeks.push({wkKey:wkKey,start:effStart,end:effEnd,days:days,workDays:days,fullWeek:days===7,ratio:days/7});
     cur.setDate(cur.getDate()+7);
   }
   return weeks;
 }
 function fmtDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 
-// إرجاع الفروع التي كانت عند مشرف معين في أسبوع معين
-function getBranchesForEmp(emp, wkStart, wkEnd){
-  var log=window._branchTransferLog||[];
-  var branches=[].concat(emp.branches||[]).filter(function(b){return b&&b.name;});
-
-  // استثناء الفروع التي لم تبدأ بعد (startDate بعد نهاية الأسبوع)
-  branches=branches.filter(function(b){
-    if(!b.startDate) return true;
-    var sd=new Date(b.startDate+'T00:00:00');
-    return sd<=wkEnd; // بدأ قبل أو أثناء الأسبوع
+// ══ ملكية الفروع عبر الزمن ══
+// مالك الفرع في أي يوم يُستخرج من سجل النقل branchTransferLog:
+// قبل أول نقل = المشرف القديم، ومن تاريخ النقل (شاملاً) = المشرف الجديد. السجل التاريخي لا يتغيّر بأثر رجعي.
+function _branchLog(branchId){
+  return (window._branchTransferLog||[]).filter(function(t){return t&&t.branchId===branchId&&t.date;})
+    .sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0);});
+}
+function _allBranchEntries(){
+  var list=[],seen={};
+  (emps||[]).forEach(function(x){
+    (x.branches||[]).forEach(function(b,i){
+      if(!b||!b.name)return;
+      if(b.branchId){if(seen[b.branchId])return;seen[b.branchId]=1;}
+      list.push({b:b,owner:x.id,idx:i});
+    });
   });
-
-  // سجل النقل — فروع غادرت/وصلت
-  log.forEach(function(t){
-    var td=new Date((t.date||'')+'T00:00:00');
-    if(isNaN(td)) return;
-    if(t.fromEmpId===emp.id){
-      if(td<=wkStart){
-        // غادر قبل الأسبوع — أزله
-        branches=branches.filter(function(b){return !(b.branchId&&b.branchId===t.branchId);});
-      } else if(td>wkStart&&td<=wkEnd){
-        // غادر أثناء الأسبوع — أضفه إن لم يكن موجوداً
-        var already=branches.some(function(b){return b.branchId&&b.branchId===t.branchId;});
-        if(!already&&t.branchData) branches.push(Object.assign({},t.branchData,{_historical:true}));
-      }
-    }
-    if(t.toEmpId===emp.id&&td>wkEnd){
-      // وصل بعد الأسبوع — أزله
-      branches=branches.filter(function(b){return !(b.branchId&&b.branchId===t.branchId);});
+  // فروع لم تعد عند أي مشرف لكنها موجودة في سجل النقل
+  (window._branchTransferLog||[]).forEach(function(t){
+    if(t&&t.branchId&&!seen[t.branchId]&&t.branchData){
+      seen[t.branchId]=1;var lg=_branchLog(t.branchId);
+      list.push({b:t.branchData,owner:lg.length?lg[lg.length-1].toEmpId:t.toEmpId,idx:-1});
     }
   });
-  return branches;
+  return list;
+}
+function branchOwnerOn(entry,ds){
+  if(!entry.b.branchId)return entry.owner;
+  var lg=entry._log||(entry._log=_branchLog(entry.b.branchId));
+  if(!lg.length||ds>=lg[lg.length-1].date)return entry.owner;
+  var o=lg[0].fromEmpId;
+  for(var i=0;i<lg.length;i++){if(lg[i].date<=ds)o=lg[i].toEmpId;}
+  return o;
+}
+// الفروع التي كانت عند المشرف في الفترة [from,to] مع الأيام التي كانت عنده فيها وبعد startDate
+// كل فرع يعود مع: _days (الأيام)، _share (الأيام/7)، _idx (ترتيبه الحالي عند المشرف أو -1)، _historical
+function getBranchesForEmp(emp, from, to){
+  var out=[];if(!emp)return out;
+  var s=new Date(from.getFullYear(),from.getMonth(),from.getDate()),e=_fmt(to);
+  _allBranchEntries().forEach(function(en){
+    var b=en.b,days=[];
+    for(var d=new Date(s);_fmt(d)<=e;d.setDate(d.getDate()+1)){
+      var ds=_fmt(d);
+      if(b.startDate&&ds<b.startDate)continue; // الفرع لا يُحسب قبل تاريخ بدايته
+      if(branchOwnerOn(en,ds)===emp.id)days.push(ds);
+    }
+    if(days.length)out.push(Object.assign({},b,{_idx:en.owner===emp.id?en.idx:-1,_days:days,_share:days.length/7,_historical:en.owner!==emp.id}));
+  });
+  return out;
+}
+
+// حساب زيارات مشرف في فترة (أسبوع كامل أو جزء أسبوع داخل الشهر)
+// الهدف يُحسب بنسبة الأيام التي كان الفرع فيها عند المشرف. الإعفاء: كل يوم معفى = 1/6 من الهدف الأسبوعي (أسبوع العمل 6 أيام + يوم أوف).
+function calcVisitsRange(emp,from,to,weekKey){
+  var s=_fmt(from),e=_fmt(to);
+  var brs=getBranchesForEmp(emp,from,to);
+  var vis=(visitsList||[]).filter(function(v){return v.empId===emp.id&&(v.date||'')>=s&&(v.date||'')<=e;});
+  var target=0,counted=0,dayBase=0,rows=[];
+  brs.forEach(function(b){
+    var own={};b._days.forEach(function(d){own[d]=1;});
+    var bv=vis.filter(function(v){return own[v.date]&&vMatchBranch(v,b.branchId||'',b._idx);});
+    var tM=Math.round((b.targetMorning||0)*Math.min(1,b._share)),tE=Math.round((b.targetEvening||0)*Math.min(1,b._share));
+    var mV=bv.filter(function(v){return v.time==='morning';}).length,eV=bv.filter(function(v){return v.time==='evening';}).length;
+    var c=Math.min(mV,tM)+Math.min(eV,tE);
+    target+=tM+tE;counted+=c;dayBase+=(b.targetMorning||0)+(b.targetEvening||0);
+    rows.push({branch:b,tM:tM,tE:tE,mV:mV,eV:eV,counted:c});
+  });
+  if(!brs.length&&emp.weeklyVisits){
+    var nd=Math.round((_ymd(e)-_ymd(s))/864e5)+1;
+    target=Math.round(emp.weeklyVisits*Math.min(7,nd)/7);counted=Math.min(vis.length,target);dayBase=emp.weeklyVisits;
+  }
+  var exDays=(weekKey?xGetDays(emp.id,weekKey):[]).filter(function(d){return d>=s&&d<=e;});
+  var credit=exDays.length?Math.round(dayBase*exDays.length/6):0;
+  var eff=Math.min(target,counted+credit);
+  return{branches:brs,rows:rows,target:target,counted:counted,exemptDays:exDays,exemptCredit:credit,effectiveDone:eff,
+    pct:target>0?Math.min(100,Math.round(eff/target*100)):0};
 }
 
 function evalVisits(emp,year,month){
-  var weeks=getMonthWeeks(year,month);
-  var weekResults=weeks.map(function(wk){
-    var activeBranches=getBranchesForEmp(emp,wk.start,wk.end);
-    var wkTarget=0;
-    activeBranches.forEach(function(b){wkTarget+=(b.targetMorning||0)+(b.targetEvening||0);});
-    if(!wkTarget) wkTarget=emp.weeklyVisits||1;
-    var wkVisits=visitsList.filter(function(v){
-      if(v.empId!==emp.id)return false;
-      var vd=new Date(v.date+'T00:00:00');
-      return vd>=wk.start&&vd<=wk.end;
-    });
-    var counted=0;
-    activeBranches.forEach(function(b,i){
-      var brV=wkVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
-      var mV=brV.filter(function(v){return v.time==='morning';}).length;
-      var eV=brV.filter(function(v){return v.time==='evening';}).length;
-      counted+=Math.min(mV,b.targetMorning||0)+Math.min(eV,b.targetEvening||0);
-    });
-    var adjustedTarget=Math.max(1,Math.round(wkTarget*wk.ratio));
-    var pct=Math.min(100,Math.round(counted/adjustedTarget*100));
-    return{wkKey:wk.wkKey,start:fmtDate(wk.start),end:fmtDate(wk.end),workDays:wk.workDays,fullWeek:wk.fullWeek,target:adjustedTarget,actual:counted,pct:pct};
+  var weeks=getMonthWeeks(year,month),today=bizDate();
+  var sumT=0,sumD=0,weekResults=[];
+  weeks.forEach(function(wk){
+    if(fmtDate(wk.end)>=today)return; // يُحتسب الجزء بعد انتهاء آخر يوم فيه (الجمعة، أو آخر يوم في الشهر)
+    var r=calcVisitsRange(emp,wk.start,wk.end,wk.wkKey);
+    if(!r.target)return;
+    sumT+=r.target;sumD+=r.effectiveDone;
+    weekResults.push({wkKey:wk.wkKey,start:fmtDate(wk.start),end:fmtDate(wk.end),workDays:wk.workDays,fullWeek:wk.fullWeek,
+      target:r.target,actual:r.effectiveDone,visits:r.counted,exemptDays:r.exemptDays.length,pct:r.pct});
   });
-  var avg=weekResults.length?Math.round(weekResults.reduce(function(s,w){return s+w.pct;},0)/weekResults.length):0;
+  var avg=sumT?Math.round(sumD/sumT*100):0; // متوسط مرجّح بحجم الهدف (جزء الأسبوع القصير وزنه أقل)
   return{weeks:weekResults,avg:avg};
 }
 
@@ -1730,7 +1876,7 @@ function renderSupVisitsPage(body, selectedWeek){
   var emp=curUser;
   var week=selectedWeek||getWeekKey();
   window._supEmpId=emp.id;window._supWeekKey=week;
-  var wkSat=new Date(week+'T00:00:00'),wkFri=new Date(wkSat);wkFri.setDate(wkSat.getDate()+6);
+  var wkSat=_ymd(week),wkFri=new Date(wkSat);wkFri.setDate(wkSat.getDate()+6);
   // فقط الفروع التي بدأت قبل أو أثناء الأسبوع الحالي
   var branches=(emp.branches||[]).filter(function(b){
     if(!b||!b.name) return false;
@@ -1743,19 +1889,13 @@ function renderSupVisitsPage(body, selectedWeek){
     var vd=new Date((v.date||'')+'T00:00:00');
     return vd>=wkSat&&vd<=wkFri;
   });
-  var done=0,weekTarget_calc=0;
-  branches.forEach(function(b,i){
-    var brV=weekVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
-    var mV=brV.filter(function(v){return v.time==='morning';}).length;
-    var eV=brV.filter(function(v){return v.time==='evening';}).length;
-    done+=Math.min(mV,b.targetMorning||0)+Math.min(eV,b.targetEvening||0);
-    weekTarget_calc+=(b.targetMorning||0)+(b.targetEvening||0);
-  });
-  var effectiveTarget=weekTarget_calc||emp.weeklyVisits||1;
+  var _vc=calcVisitsRange(emp,wkSat,wkFri,week);
+  var done=_vc.counted,weekTarget_calc=_vc.target;
+  var effectiveTarget=weekTarget_calc||1;
   var supExemptDays=xGetDays(emp.id,week);
-  var supExemptCredit=supExemptDays.length>0?Math.round(effectiveTarget*(supExemptDays.length/7)):0;
-  var effectiveDoneSup=Math.min(effectiveTarget,done+supExemptCredit);
-  var pct=Math.min(100,Math.round(effectiveDoneSup/effectiveTarget*100));
+  var supExemptCredit=_vc.exemptCredit;
+  var effectiveDoneSup=_vc.effectiveDone;
+  var pct=weekTarget_calc?_vc.pct:0;
   var pctColor=pct>=100?'#34C759':pct>=50?'#FF9500':'#5046E5';
   // بناء قائمة الأسابيع الماضية (6 أسابيع)
   // بناء قائمة الأسابيع
@@ -1815,7 +1955,7 @@ function openSupVisitModal(idx){
   window._supVisitBranchIdx=idx; window._svTime='morning';
   var emp=curUser,branches=emp?(emp.branches||[]).filter(function(b){return b&&b.name;}):[];
   var b=branches[idx],brName=b?b.name:'الفرع';
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   window._svBrId=b.branchId||''; var todayV=visitsList.filter(function(v){return v.empId===emp.id&&vMatchBranch(v,b.branchId,idx)&&v.date===today;});
   var mc=todayV.filter(function(v){return v.time==='morning';}).length;
   var ec=todayV.filter(function(v){return v.time==='evening';}).length;
@@ -1854,7 +1994,7 @@ async function saveSupVisitCounts(idx){
   var note=(document.getElementById('svn').value||'').trim();
   if(!note){alert('الملاحظة إجبارية');return;}
   var dateEl=document.getElementById('svdate');
-  var date=dateEl?dateEl.value:new Date().toISOString().slice(0,10);
+  var date=dateEl?dateEl.value:bizDate();
   var wk=getWeekKeyForDate(date);
   var tMorn=parseInt(window._mornCount)||0,tEve=parseInt(window._eveCount)||0;
   var fok=document.getElementById('fok');if(fok){fok.disabled=true;fok.textContent='جاري...';}
@@ -2022,7 +2162,9 @@ async function doTransferBranch(fromEmpId,branchIdx){
   var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري النقل...';}
   var fromBranches=[].concat(fromEmp.branches||[]);
   var branch=fromBranches[branchIdx];
-  var branchId=branch.branchId||'';
+  if(!branch){alert('الفرع غير موجود');if(btn){btn.disabled=false;btn.textContent='نقل';}return;}
+  if(!branch.branchId){branch=Object.assign({},branch,{branchId:genBranchId()});fromBranches[branchIdx]=branch;} // بدون معرّف لا يمكن تتبع الملكية
+  var branchId=branch.branchId;
   // ── نقل الفرع ──
   var toBranches=[].concat(toEmp.branches||[],[branch]);
   await fbUp('employees',toEmpId,{branches:toBranches});
@@ -2031,8 +2173,7 @@ async function doTransferBranch(fromEmpId,branchIdx){
   await fbUp('employees',fromEmpId,{branches:fromBranches});
   var fi=emps.findIndex(function(x){return x.id===fromEmpId;});if(fi!==-1)emps[fi].branches=fromBranches;
   // ── تحديث السجلات من تاريخ النقل فصاعداً فقط ──
-  var transferDate=new Date();
-  var transferDateStr=transferDate.getFullYear()+'-'+String(transferDate.getMonth()+1).padStart(2,'0')+'-'+String(transferDate.getDate()).padStart(2,'0');
+  var transferDateStr=bizDate(); // اليوم التشغيلي (قبل 4 فجراً = اليوم السابق)
   if(branchId){
     try{
       // visits2 — فقط من تاريخ النقل
@@ -2063,7 +2204,7 @@ async function doTransferBranch(fromEmpId,branchIdx){
   });
   window._branchTransferLog=(window._branchTransferLog||[]).concat([{
     branchId:branchId,branchName:branch.name,branchData:branch,
-    fromEmpId:fromEmpId,toEmpId:toEmpId,date:transferDateStr
+    fromEmpId:fromEmpId,toEmpId:toEmpId,date:transferDateStr,ts:Date.now()
   }]);
   closeM();
   alert('✓ تم نقل '+branch.name+' إلى '+toEmp.name+' من '+transferDateStr);
@@ -2081,10 +2222,14 @@ function _satOf(d){
   return sat;
 }
 function _fmt(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function getWeekKey(){return _fmt(_satOf(new Date()));}
-function getWeekKeyForDate(ds){return _fmt(_satOf(new Date(ds)));}
+// اليوم التشغيلي بتوقيت الرياض (UTC+3): ما قبل الساعة 4 فجراً يتبع اليوم السابق
+var BIZ_DAY_START_HOUR=4;
+function bizDate(t){var ms=t==null?Date.now():(t instanceof Date?t.getTime():new Date(t).getTime());return new Date(ms+(3-BIZ_DAY_START_HOUR)*3600e3).toISOString().slice(0,10);}
+function _ymd(ds){var p=String(ds||'').split('-');if(p.length<3)return new Date(NaN);return new Date(+p[0],+p[1]-1,+p[2]);}
+function getWeekKey(){return _fmt(_satOf(_ymd(bizDate())));}
+function getWeekKeyForDate(ds){var d=/^\d{4}-\d{2}-\d{2}$/.test(ds||'')?_ymd(ds):new Date(ds);return _fmt(_satOf(d));}
 function getWeekLabel(){
-  var sat=_satOf(new Date());
+  var sat=_satOf(_ymd(bizDate()));
   var fri=new Date(sat);fri.setDate(sat.getDate()+6);
   var opts={day:'numeric',month:'long'};
   return sat.toLocaleDateString('ar-SA',opts)+' — '+fri.toLocaleDateString('ar-SA',opts);
@@ -2138,18 +2283,19 @@ function renderSupDailyMod(body){
   if(!curUser)return;
   var empId=curUser.id;
   var savedReports=Object.values(dailyReports).filter(function(d){return d.empId===empId&&d.isReport&&d.savedAt;}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var h='<button onclick="openNewSupReportMod()" style="width:100%;padding:13px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:16px;">+ تقرير يوم جديد</button>';
   if(!savedReports.length){
     h+='<div class="empty-st"><div style="font-size:40px;">📋</div><div style="font-size:13px;margin-top:10px;">لا توجد تقارير محفوظة</div></div>';
   } else {
     h+='<div class="sechd">تقاريري ('+savedReports.length+')</div>';
     savedReports.forEach(function(r){
-      var dateLabel=new Date(r.date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+      var dateLabel=_ymd(r.date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
       var isToday=r.date===today;
-      h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(isToday?'#5046E5':'#E5E5EA')+';padding:13px;margin-bottom:10px;">'+
+      var isLate=!isReportOnTime(r.date,reportUploadTime(r));
+      h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(isToday?'#5046E5':isLate?'#DC2626':'#E5E5EA')+';padding:13px;margin-bottom:10px;">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">'+
-        '<div style="font-size:13px;font-weight:700;">'+dateLabel+'</div><span>✅</span></div>'+
+        '<div style="font-size:13px;font-weight:700;">'+dateLabel+'</div>'+rptStatusBadge(r)+'</div>'+
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'+
         '<button class="sup-rpt-btn" data-date="'+r.date+'" data-eid="'+r.empId+'" data-action="view" onclick="supRptAction(this)" style="padding:9px;background:#F5F5FF;color:#5046E5;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">عرض/تعديل</button>'+
         '<button class="sup-rpt-btn" data-date="'+r.date+'" data-eid="'+r.empId+'" data-action="pdf" onclick="supRptAction(this)" style="padding:9px;background:#F2F2F7;color:#1C1C1E;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">🖨️ PDF</button>'+
@@ -2161,7 +2307,7 @@ function renderSupDailyMod(body){
 
 function openNewSupReportMod(){
   var body=document.getElementById('sup-mod-body');if(!body)return;
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   body.innerHTML=
     '<button onclick="renderSupDailyMod(document.getElementById(\'sup-mod-body\'))" style="background:none;border:none;color:#5046E5;font-size:13px;cursor:pointer;margin-bottom:10px;">← رجوع</button>'+
     '<label class="flbl">اليوم</label><input class="finp" type="date" id="sdr-date" value="'+today+'"/>'+
@@ -2213,8 +2359,8 @@ function doLeaveAction(el, setLeave){
 function setLeaveAndRefresh(id,name){
   window._leaveId=id;
   showM('<div class="shtitle">إجازة '+name+'</div>'+
-    '<label class="flbl">بداية</label><input class="finp" id="ls" type="date" value="'+new Date().toISOString().slice(0,10)+'"/>'+
-    '<label class="flbl">نهاية</label><input class="finp" id="le" type="date" value="'+new Date().toISOString().slice(0,10)+'"/>'+
+    '<label class="flbl">بداية</label><input class="finp" id="ls" type="date" value="'+bizDate()+'"/>'+
+    '<label class="flbl">نهاية</label><input class="finp" id="le" type="date" value="'+bizDate()+'"/>'+
     '<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button>'+
     '<button class="fok" id="fok" onclick="saveLeaveRefresh(window._leaveId)">تأكيد</button></div>');
 }
@@ -2222,13 +2368,12 @@ async function saveLeaveRefresh(id){
   var s=document.getElementById('ls').value,e=document.getElementById('le').value;
   if(!s||!e){alert('حدد التاريخين');return;}
   document.getElementById('fok').disabled=true;
-  await fbUp('subEmployees',id,{leaveStart:s,leaveEnd:e});
-  var i=subs.findIndex(function(x){return x.id===id;});if(i!==-1){subs[i].leaveStart=s;subs[i].leaveEnd=e;}
+  if(e<s){alert('نهاية الإجازة قبل بدايتها');document.getElementById('fok').disabled=false;return;}
+  await _saveSubLeave(id,s,e);
   closeM();renderSupLeavesList(document.getElementById('sup-mod-body'));
 }
 async function cancelLeaveAndRefresh(id){
-  await fbUp('subEmployees',id,{leaveStart:'',leaveEnd:''});
-  var i=subs.findIndex(function(x){return x.id===id;});if(i!==-1){subs[i].leaveStart='';subs[i].leaveEnd='';}
+  await _cancelSubLeave(id);
   renderSupLeavesList(document.getElementById('sup-mod-body'));
 }
 
@@ -2365,8 +2510,17 @@ async function saveSupReport(){
   var data={empId:empId,date:date,generalNote:general,isReport:true,savedAt:new Date().toISOString()};
   PLATFORMS.forEach(function(pl){var sk='plt_'+pl.replace(/ /g,'_');data[sk]=(document.getElementById('rpt-'+sk)||{value:''}).value.trim();});
   var rptKey=empId+'_'+date+'_rpt';var ex=dailyReports[rptKey];
-  if(ex&&ex.id){await fbUp('dailyReports',ex.id,data);dailyReports[rptKey]=Object.assign(ex,data);}
-  else{var res=await fbAdd('dailyReports',data);var nid=res&&res.name?res.name.split('/').pop():'';dailyReports[rptKey]=Object.assign({id:nid},data);}
+  if(ex&&ex.id){
+    // التعديل لا يغيّر وقت الرفع الأول (يُحفظ وقت التعديل منفصلاً)
+    delete data.savedAt;data.editedAt=new Date().toISOString();
+    await fbUp('dailyReports',ex.id,data);dailyReports[rptKey]=Object.assign(ex,data);
+  }
+  else{
+    data.firstSavedAt=data.savedAt;
+    var res=await fbAdd('dailyReports',data);var nid=res&&res.name?res.name.split('/').pop():'';
+    var nr=Object.assign({id:nid},data);Object.defineProperty(nr,'_createTime',{value:res&&res.createTime||'',enumerable:false,writable:true});
+    dailyReports[rptKey]=nr;
+  }
   if(btn){btn.disabled=false;btn.textContent='✓ تم';}
   var container=document.getElementById('sdr-content');
   if(container){var badge=document.createElement('div');
@@ -2754,10 +2908,8 @@ function renderSupReview(body){
     var empEvalReq2=emp.empEvalCount||1;
     var monthKey3=year+'-'+String(month+1).padStart(2,'0');
     var erRows=[];
-    subs.filter(function(s){return s.supervisorId===emp.id&&!s.isLabEmp;}).forEach(function(sub){
-      var onLeave=isOnLeave(sub);
-      var done3=(window._empEvals||[]).filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey3);}).length;
-      erRows.push({name:sub.name,done:done3,needed:onLeave?0:empEvalReq2,onLeave:onLeave,ok:onLeave||(done3>=empEvalReq2)});
+    (er.rows||[]).forEach(function(r){
+      erRows.push({name:r.name,done:r.done,needed:r.required?empEvalReq2:0,onLeave:!r.required,ok:!r.required||r.done>=empEvalReq2});
     });
     supSections.push({icon:'⭐',label:'تقييمات الموظفين',pct:er.pct,color:ec,detail:er.done+' من أصل '+er.required+' مطلوب',rows:erRows});
   }
@@ -2885,74 +3037,77 @@ function getWorkDaysInMonth(year, month){
   return days;
 }
 
-// هل التقرير سُجِّل في الوقت (خلال 24 ساعة من نهاية اليوم)
-// نهاية اليوم = منتصف الليل + 24 ساعة = منتصف ليلة اليوم التالي
-function isReportOnTime(reportDate, savedAt){
-  if(!savedAt) return false;
-  // deadline = نهاية اليوم التالي للتقرير (منتصف الليل)
-  var rDate = new Date(reportDate + 'T00:00:00');
-  var deadline = new Date(rDate);
-  deadline.setDate(rDate.getDate() + 2); // يوم التقرير + 24 ساعة = بداية اليوم الثاني التالي
-  // قفل الأسبوع: الجمعة 12 ظهراً
-  var fri=new Date(rDate);fri.setDate(rDate.getDate()+((5-rDate.getDay()+7)%7));fri.setHours(12,0,0,0);
-  if(rDate.getDay()!==5 && fri<deadline) deadline=fri;
-  var saved = new Date(savedAt);
-  return saved < deadline;
+// ══ قواعد التقرير اليومي ══
+// • آخر موعد لتقرير يوم D: الساعة 4 فجراً (بتوقيت الرياض) من اليوم التالي. بعدها «متأخر» ولا يُحتسب.
+// • وقت الرفع المعتمد = وقت إنشاء المستند في خادم Firebase (أول رفع)، ولا يتأثر بالتعديل أو بساعة الجوال.
+// • الأسبوع سبت→جمعة، وفيه يوم أوف واحد مرن (أي يوم) ⇒ المطلوب 6 تقارير من 7 أيام.
+// • الأسبوع يُحسب كاملاً للشهر الذي يقع فيه أغلب أيامه (4 أيام أو أكثر) حتى لا يُقسم يوم الأوف بين شهرين.
+function reportDeadline(reportDate){
+  var d=_ymd(reportDate);d.setDate(d.getDate()+1);
+  return new Date(_fmt(d)+'T'+String(BIZ_DAY_START_HOUR).padStart(2,'0')+':00:00+03:00');
 }
-
-// تقييم التقارير اليومية لمشرف في شهر معين
-function evalDailyReports(emp, year, month){
-  var workDays = getWorkDaysInMonth(year, month);
-  var today = new Date(); today.setHours(0,0,0,0);
-  
-  // فقط الأيام التي مضت (لا تقيّم المستقبل)
-  var passedDays = workDays.filter(function(d){
-    return new Date(d) < today;
+function rptStatusBadge(r){
+  var up=reportUploadTime(r),ok=isReportOnTime(r.date,up);
+  var t=up?new Date(up).toLocaleString('ar',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}):'';
+  return ok?'<span style="color:#16A34A;font-size:12px;">✅ في الوقت</span>'
+    :'<span style="color:#DC2626;font-size:11px;font-weight:700;">⚠️ متأخر'+(t?' · '+t:'')+'</span>';
+}
+function reportUploadTime(rep){return rep?(rep._createTime||rep.firstSavedAt||rep.savedAt||''):'';}
+function isReportOnTime(reportDate, savedAt){
+  if(!savedAt||!reportDate) return false;
+  var t=new Date(savedAt);if(isNaN(t)) return false;
+  return t<reportDeadline(reportDate);
+}
+// الأسابيع (سبت→جمعة) المحسوبة لشهر معيّن: التي يقع 4 أيام منها أو أكثر داخل الشهر
+function getMonthFullWeeks(year,month){
+  var weeks=[],cur=_satOf(new Date(year,month,1));
+  cur.setDate(cur.getDate()-7);
+  for(var i=0;i<7;i++){
+    var days=[],inMonth=0;
+    for(var k=0;k<7;k++){var d=new Date(cur.getFullYear(),cur.getMonth(),cur.getDate()+k);days.push(_fmt(d));if(d.getMonth()===month&&d.getFullYear()===year)inMonth++;}
+    if(inMonth>=4)weeks.push({wkKey:days[0],days:days});
+    cur.setDate(cur.getDate()+7);
+  }
+  return weeks;
+}
+var DAILY_REQ_PER_WEEK=6;
+function evalDailyReports(emp, year, month, nowMs){
+  var now=nowMs||Date.now();
+  var maxPts=(emp.points&&emp.points['daily'])?parseFloat(emp.points['daily'])||0:0;
+  var weeks=getMonthFullWeeks(year,month);
+  var required=0,counted=0,lateCnt=0,days=[],weekRows=[];
+  weeks.forEach(function(w){
+    var passed=0,onTimeCnt=0;
+    w.days.forEach(function(d){
+      var rep=dailyReports[emp.id+'_'+d+'_rpt'];
+      var up=reportUploadTime(rep);
+      var due=now>=reportDeadline(d).getTime();
+      var onTime=!!rep&&isReportOnTime(d,up);
+      if(!due&&!onTime)return; // يوم لم ينتهِ وقته بعد ولا تقرير له
+      if(due)passed++;
+      if(onTime)onTimeCnt++;
+      var late=!!rep&&!onTime;
+      if(late)lateCnt++;
+      days.push({date:d,reported:!!rep,onTime:onTime,late:late,uploadedAt:up,pts:0});
+    });
+    if(!passed)return;
+    var req=Math.min(DAILY_REQ_PER_WEEK,Math.max(0,passed-1)); // يوم أوف واحد مسموح
+    var done=Math.min(onTimeCnt,req);
+    required+=req;counted+=done;
+    weekRows.push({wkKey:w.wkKey,required:req,done:done,onTime:onTimeCnt});
   });
-  
-  if(!passedDays.length) return {score:0, total:0, days:[], pct:0};
-  
-  // النقاط المخصصة لهذا القسم
-  var maxPts = (emp.points && emp.points['daily']) ? parseInt(emp.points['daily']) : 0;
-  // Count reported days regardless of points
-  var dayResults2=passedDays.map(function(d){
-    var rptKey=emp.id+'_'+d+'_rpt';
-    var report=dailyReports[rptKey];
-    var onTime=report&&report.savedAt?isReportOnTime(d,report.savedAt):false;
-    return{date:d,reported:!!report,onTime:onTime,pts:0};
-  });
-  var reported2=dayResults2.filter(function(d){return d.onTime;}).length;
-  var pct2=passedDays.length>0?Math.round(reported2/passedDays.length*100):0;
-  if(!maxPts) return {score:0,total:0,days:dayResults2,pct:pct2,noPoints:true,passedDays:reported2,workDaysInMonth:passedDays.length};
-  
-  // نقطة كل يوم
-  var ptPerDay = maxPts / passedDays.length;
-  
-  // احسب كل يوم
-  var dayResults = passedDays.map(function(d){
-    var rptKey = emp.id + '_' + d + '_rpt';
-    var report = dailyReports[rptKey];
-    var onTime = report && report.savedAt ? isReportOnTime(d, report.savedAt) : false;
-    var hasReport = !!report;
-    return {
-      date: d,
-      reported: hasReport,
-      onTime: onTime,
-      pts: hasReport ? ptPerDay : 0
-    };
-  });
-  
-  var earned = dayResults.reduce(function(s,d){return s+d.pts;},0);
-  var pct = maxPts > 0 ? Math.min(100, Math.round(earned/maxPts*100)) : 0;
-  
-  return {
-    score: Math.round(earned * 10) / 10,
-    total: maxPts,
-    pct: pct,
-    days: dayResults,
-    workDaysInMonth: passedDays.length,
-    passedDays: passedDays.length
+  var pct=required>0?Math.min(100,Math.round(counted/required*100)):0;
+  var ptPerReport=maxPts&&required?maxPts/required:0;
+  var left={};weekRows.forEach(function(w){left[w.wkKey]=w.done;});
+  days.forEach(function(d){var wk=getWeekKeyForDate(d.date);if(d.onTime&&left[wk]>0){d.pts=ptPerReport;left[wk]--;}});
+  var res={
+    score:Math.round(maxPts*pct/100*10)/10,total:maxPts,pct:pct,days:days,weeks:weekRows,
+    workDaysInMonth:required, // المطلوب (6 أسبوعياً بعد خصم يوم الأوف)
+    passedDays:counted,       // المرفوع في الوقت والمحتسب
+    late:lateCnt              // مرفوع متأخراً — يظهر ولا يُحتسب
   };
+  if(!maxPts)res.noPoints=true;
+  return res;
 }
 
 var FORM_BRANCH=[
@@ -3074,7 +3229,7 @@ function openEvalForm(subId){
   // نموذج موحد للجميع
   var form=FORM_BRANCH;
   var maxPts=form.reduce(function(s,sec){return s+sec.items.length*5;},0);
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   
   var h='<div class="shtitle">تقييم: '+sub.name+'</div>';
   h+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:12px;">'+
@@ -3190,7 +3345,7 @@ async function saveEvalForm(subId){
     subName:sub?sub.name:'',
     supervisorId:curUser?curUser.id:'',
     supervisorName:curUser?curUser.name:'',
-    date:new Date().toISOString().slice(0,10),
+    date:bizDate(),
     savedAt:new Date().toISOString(),
     formType:'branch',
     scores:scores,
@@ -3633,7 +3788,7 @@ var BFORM_LAB=[
 function openLabEval(){
   var form=BFORM_LAB;
   var total=form.reduce(function(s,sec){return s+sec.items.length;},0);
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var html='<div class="shtitle">تقييم معمل حلا</div>';
   html+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:10px;">'+today+' · '+total+' بند</div>';
   var itemIdx=0;
@@ -3689,7 +3844,7 @@ async function saveLabEval(){
   var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري...';}
   var data={supervisorId:curUser?curUser.id:'',supervisorName:curUser?curUser.name:'',
     branchIdx:-1,branchName:'معمل حلا',shift:'lab',
-    date:new Date().toISOString().slice(0,10),savedAt:new Date().toISOString(),
+    date:bizDate(),savedAt:new Date().toISOString(),
     formType:'lab_facility',scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes};
   var res=await fbAdd('branchEvals',data);
   if(!window._branchEvals)window._branchEvals=[];
@@ -4028,7 +4183,7 @@ function renderSupWarehousePage(body){
 function openWarehouseEval(){
   var form=BFORM_WAREHOUSE;
   var total=form.reduce(function(s,sec){return s+sec.items.length;},0);
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var html='<div class="shtitle">تقييم المستودع</div>';
   html+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:10px;">'+today+' · '+total+' بند</div>';
   var itemIdx=0;
@@ -4083,7 +4238,7 @@ async function saveWarehouseEval(){
   var notes=(document.getElementById('wh-notes').value||'').trim();
   var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري...';}
   var data={supervisorId:curUser?curUser.id:'',supervisorName:curUser?curUser.name:'',
-    date:new Date().toISOString().slice(0,10),savedAt:new Date().toISOString(),
+    date:bizDate(),savedAt:new Date().toISOString(),
     scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes};
   var res=await fbAdd('warehouseEvals',data);
   if(!window._warehouseEvals)window._warehouseEvals=[];
@@ -4097,66 +4252,78 @@ async function saveWarehouseEval(){
 
 // تقييم المستودع في التقييم الشهري
 // ── تقييم الفروع (إنجاز التقييم = الإجراء) ──
+function _evalMatchesBranch(e,b){
+  if(e.branchId&&b.branchId)return e.branchId===b.branchId;
+  if(e.branchName&&b.name)return e.branchName===b.name;
+  if(e.branchIdx!==undefined&&e.branchIdx!==''&&b._idx>=0)return parseInt(e.branchIdx)===b._idx;
+  return false;
+}
+// تقييم الفروع: لكل فرع على حدة، بنسبة أيام ملكية الفرع في الشهر (النقل + startDate)
 function evalBranchRating(emp, year, month){
   var monthKey=year+'-'+String(month+1).padStart(2,'0');
-  var monthStart=new Date(year,month,1);
-  var monthEnd=new Date(year,month+1,0);
-  // استخدم الفروع النشطة في الشهر (بناءً على startDate)
-  var branches=(emp.branches||[]).filter(function(b){
-    if(!b||!b.name||b.isLabBranch||b.name.includes('معمل')) return false;
-    if((b.reqMorning||0)+(b.reqEvening||0)===0) return false;
-    if(b.startDate){
-      var sd=new Date(b.startDate+'T00:00:00');
-      if(sd>monthEnd) return false; // لم يبدأ بعد
-    }
-    return true;
+  var first=new Date(year,month,1),last=new Date(year,month+1,0),dim=last.getDate();
+  var branches=getBranchesForEmp(emp,first,last).filter(function(b){
+    if(b.isLabBranch||(b.name||'').indexOf('معمل')!==-1)return false;
+    return (b.reqMorning||0)+(b.reqEvening||0)>0;
   });
   if(!branches.length)return{noData:true};
   var evals=(window._branchEvals||[]).filter(function(e){
-    return e.supervisorId===emp.id&&e.formType!=='lab_facility'&&(e.date||'').startsWith(monthKey);
+    return e.supervisorId===emp.id&&e.formType!=='lab_facility'&&(e.date||'').indexOf(monthKey)===0;
   });
-  var totalReq=branches.reduce(function(s,b){
-    // إذا كان تاريخ البدء في نفس الشهر، احسب نسبة الأيام المتبقية
-    if(b.startDate){
-      var sd=new Date(b.startDate+'T00:00:00');
-      if(sd>monthStart){
-        var daysLeft=Math.ceil((monthEnd-sd)/(1000*60*60*24))+1;
-        var daysTotal=monthEnd.getDate();
-        var ratio=daysLeft/daysTotal;
-        return s+Math.ceil(((b.reqMorning||0)+(b.reqEvening||0))*ratio);
-      }
-    }
-    return s+(b.reqMorning||0)+(b.reqEvening||0);
-  },0);
-  var done=Math.min(evals.length,totalReq);
+  var totalReq=0,done=0,rows=[];
+  branches.forEach(function(b){
+    var f=Math.min(1,b._days.length/dim);
+    var full=(b.reqMorning||0)+(b.reqEvening||0);
+    var req=f>=1?full:Math.max(1,Math.round(full*f)); // بنسبة أيام الملكية، وتقييم واحد على الأقل
+    var own={};b._days.forEach(function(d){own[d]=1;});
+    var be=evals.filter(function(e){return own[e.date]&&_evalMatchesBranch(e,b);});
+    var d=Math.min(be.length,req); // تقييمات فرع لا تُغطي فرعاً آخر
+    totalReq+=req;done+=d;
+    rows.push({name:b.name,branchId:b.branchId||'',required:req,done:d,count:be.length,historical:!!b._historical});
+  });
   var pct=totalReq>0?Math.min(100,Math.round(done/totalReq*100)):0;
-  return{done:done,required:totalReq,pct:pct,noData:false};
+  return{done:done,required:totalReq,pct:pct,rows:rows,noData:false};
 }
 
+// ── نقل الموظفين الفرعيين عبر الزمن (subTransferLog) ──
+function _subLog(subId){
+  return (window._subTransferLog||[]).filter(function(t){return t&&t.subId===subId&&t.date;})
+    .sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0);});
+}
+function subOwnerOn(sub,ds){
+  var lg=_subLog(sub.id);
+  if(!lg.length||ds>=lg[lg.length-1].date)return sub.supervisorId||'';
+  var o=lg[0].fromSupId||'';
+  for(var i=0;i<lg.length;i++){if(lg[i].date<=ds)o=lg[i].toSupId||'';}
+  return o;
+}
 // ── تقييم الموظفين (إنجاز التقييم = الإجراء) ──
+// • الموظف يُحتسب للمشرف الذي كان عنده نصف الشهر أو أكثر، أو الذي قيّمه فعلاً في الشهر.
+// • الموظف الذي كانت له إجازة خلال الشهر لا يُطلب تقييمه (إن قُيّم يُحتسب).
 function evalEmpRating(emp, year, month){
   var monthKey=year+'-'+String(month+1).padStart(2,'0');
-  var allSubs=subs.filter(function(s){return s.supervisorId===emp.id&&!s.isLabEmp;});
-  if(!allSubs.length)return{noSubs:true};
-  // استثناء الموظفين في إجازة خلال الشهر المحسوب
-  var empSubs=allSubs.filter(function(s){
-    // لو الشهر المحسوب هو الشهر الحالي، نستخدم isOnLeave
-    var nowMk=new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0');
-    if(monthKey===nowMk) return !isOnLeave(s);
-    return true; // الأشهر الماضية: لا نستثني (ما عندنا تاريخ الإجازة كاملاً)
-  });
-  if(!empSubs.length)return{noSubs:true};
+  var first=fmtDate(new Date(year,month,1)),last=new Date(year,month+1,0),lastS=fmtDate(last),dim=last.getDate();
   var empEvalReq=(emp.empEvalCount)||1;
-  var totalReq=empSubs.length*empEvalReq;
-  var totalDone=0;
-  empSubs.forEach(function(sub){
+  var totalReq=0,totalDone=0,rows=[],any=false;
+  subs.forEach(function(sub){
+    if(sub.isLabEmp)return;
+    var owned=0;
+    for(var k=1;k<=dim;k++){if(subOwnerOn(sub,monthKey+'-'+String(k).padStart(2,'0'))===emp.id)owned++;}
+    if(!owned)return;
+    any=true;
     var done=(window._empEvals||[]).filter(function(e){
-      return e.subId===sub.id&&(e.date||'').startsWith(monthKey);
+      if(e.subId!==sub.id||(e.date||'').indexOf(monthKey)!==0)return false;
+      return e.supervisorId?e.supervisorId===emp.id:subOwnerOn(sub,e.date)===emp.id;
     }).length;
-    totalDone+=Math.min(done,empEvalReq);
+    var onLeave=leaveOverlapsRange(sub,first,lastS);
+    var required=done>0||(!onLeave&&owned*2>=dim);
+    rows.push({subId:sub.id,name:sub.name,ownedDays:owned,onLeave:onLeave,required:required,done:Math.min(done,empEvalReq)});
+    if(!required)return;
+    totalReq+=empEvalReq;totalDone+=Math.min(done,empEvalReq);
   });
+  if(!any||!totalReq)return{noSubs:true,rows:rows};
   var pct=totalReq>0?Math.min(100,Math.round(totalDone/totalReq*100)):0;
-  return{done:totalDone,required:totalReq,pct:pct,noSubs:false};
+  return{done:totalDone,required:totalReq,pct:pct,rows:rows,noSubs:false};
 }
 
 
@@ -4338,7 +4505,7 @@ function _housingBtn(el){
 
 function openHousingForm(branchIdx,branchName,branchId){
   window._hsBrId=branchId||'';
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var total=HOUSING_FORM.length;
   var html='<div class="shtitle">\u062a\u0642\u0631\u064a\u0631 \u0633\u0643\u0646 \u2014 '+branchName+'</div>';
   html+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:12px;">'+today+' \u00b7 '+total+' \u0628\u0646\u0648\u062f</div>';
@@ -4384,7 +4551,7 @@ async function saveHousingEval(branchIdx,branchName){
   var grade=pct>=90?'\u0645\u0645\u062a\u0627\u0632':pct>=70?'\u062c\u064a\u062f \u062c\u062f\u0627\u064b':pct>=50?'\u062c\u064a\u062f':pct>=30?'\u0645\u062a\u0648\u0633\u0637':'\u0636\u0639\u064a\u0641';
   var notes=(document.getElementById('hs-notes').value||'').trim();
   var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='\u062c\u0627\u0631\u064a...';}
-  var data={supervisorId:curUser?curUser.id:'',supervisorName:curUser?curUser.name:'',branchIdx:branchIdx,branchId:window._hsBrId||'',branchName:branchName,date:new Date().toISOString().slice(0,10),savedAt:new Date().toISOString(),scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes};
+  var data={supervisorId:curUser?curUser.id:'',supervisorName:curUser?curUser.name:'',branchIdx:branchIdx,branchId:window._hsBrId||'',branchName:branchName,date:bizDate(),savedAt:new Date().toISOString(),scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes};
   var res=await fbAdd('housingEvals',data);
   if(!window._housingEvals)window._housingEvals=[];
   window._housingEvals.push(Object.assign({id:res&&res.name?res.name.split('/').pop():''},data));
@@ -4437,7 +4604,7 @@ function openBranchEvalForm(branchIdx,branchId,branchName){
   window._beBranchIdx=branchIdx;
   window._beBranchId=branchId||'';
   window._beBranchName=branchName;
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var totalItems=0;
   BRANCH_EVAL_ITEMS.forEach(function(cat){totalItems+=cat.items.length;});
   var html='<div class="shtitle">تقييم فرع — '+branchName+'</div>';
@@ -4512,7 +4679,7 @@ async function saveBranchEvalForm(){
     supervisorId:curUser?curUser.id:'',supervisorName:curUser?curUser.name:'',
     branchIdx:window._beBranchIdx,branchId:window._beBranchId,branchName:window._beBranchName,
     shift:window._beShift||'morning',
-    date:new Date().toISOString().slice(0,10),savedAt:new Date().toISOString(),
+    date:bizDate(),savedAt:new Date().toISOString(),
     formType:'branch_eval',scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes
   };
   var res=await fbAdd('branchEvals',data);
@@ -4905,7 +5072,7 @@ async function saveNewTask(){
     deadlineDays:days,importance:importance,
     status:'pending',
     createdAt:new Date().toISOString(),
-    date:new Date().toISOString().slice(0,10),
+    date:bizDate(),
     createdBy:'admin'
   };
   var res=await fbAdd('tasks',data);
@@ -5238,7 +5405,7 @@ function _renderWARecord(r,isAdmin){
 
 // ── إضافة ملاحظة ──
 function openAddWARecord(){
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var groups=window._waGroupsList||[];
   var empOpts=emps.map(function(e){return'<option value="'+e.id+'">'+e.name+'</option>';}).join('');
   var groupOpts=groups.map(function(g){return'<option value="'+g.name+'">'+g.name+'</option>';}).join('');
@@ -5495,7 +5662,7 @@ function _renderIssueCard(r,isAdmin){
 
 // ── إضافة مشكلة ──
 function openAddIssue(){
-  var today=new Date().toISOString().slice(0,10);
+  var today=bizDate();
   var empOpts=emps.map(function(e){return'<option value="'+e.id+'">'+e.name+'</option>';}).join('');
 
   var html='<div class="shtitle">⚠️ تسجيل مشكلة</div>';
@@ -6721,8 +6888,8 @@ async function runApifyPull(month,year){
   });
 
   // نحدد نطاق الشهر
-  var startDate=new Date(year,month-1,1).toISOString().slice(0,10);
-  var endDate=new Date(year,month,0).toISOString().slice(0,10);
+  var startDate=fmtDate(new Date(year,month-1,1));
+  var endDate=fmtDate(new Date(year,month,0));
 
   for(var i=0;i<branchList.length;i++){
     var item=branchList[i];
@@ -7603,21 +7770,12 @@ function xGetDays(empId,wk){
 async function loadExemptions(){
   _exemptions={};
   try{
-    var r=await fetch(FB+'/visitExemptions?key='+KEY+'&pageSize=200');
-    var d=await r.json();
-    (d.documents||[]).forEach(function(doc){
-      var f=doc.fields||{};
-      var empId=f.empId&&f.empId.stringValue||'';
-      var wk=f.weekKey&&f.weekKey.stringValue||'';
-      var daysStr=f.daysStr&&f.daysStr.stringValue||'';
-      var days=daysStr?daysStr.split(',').filter(function(s){return s.trim().match(/^\d{4}-\d{2}-\d{2}$/);}):[]; 
-      var docId=doc.name.split('/').pop();
-      if(empId&&wk){
-        _exemptions[empId+'|'+wk]={docId:docId,days:days};
-      }
+    var docs=await fbGet('visitExemptions'); // كان يجلب أول 200 فقط بدون ترقيم
+    docs.forEach(function(d){
+      var days=(d.daysStr||'').split(',').filter(function(x){return /^\d{4}-\d{2}-\d{2}$/.test(x.trim());}).map(function(x){return x.trim();});
+      if(d.empId&&d.weekKey)_exemptions[d.empId+'|'+d.weekKey]={docId:d.id,days:days};
     });
-    console.log('Exemptions loaded:',Object.keys(_exemptions).length);
-  }catch(e){console.error('loadExemptions:',e);}
+  }catch(e){console.error('loadExemptions:',e);if(e&&e.fb)fbToast('⚠️ تعذّر تحميل الإعفاءات: '+e.message,'err');}
 }
 
 // حفظ إعفاء
@@ -7625,21 +7783,11 @@ async function xSave(empId,wk,days){
   // تأكد أن كل يوم بصيغة YYYY-MM-DD
   var validDays=days.filter(function(d){return d&&d.match&&d.match(/^\d{4}-\d{2}-\d{2}$/);});
   var daysStr=validDays.join(',');
-  var data={fields:{
-    empId:{stringValue:empId},
-    weekKey:{stringValue:wk},
-    daysStr:{stringValue:daysStr},
-    daysCount:{integerValue:String(validDays.length)}
-  }};
   var ex=_exemptions[empId+'|'+wk];
-  var url=FB+'/visitExemptions'+(ex?'/'+ex.docId:'')+'?key='+KEY;
-  var method=ex?'PATCH':'POST';
-  var r=await fetch(url,{method:method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-  var res=await r.json();
-  if(res.error){throw new Error(res.error.message||'Firestore error');}
+  var flat={empId:empId,weekKey:wk,daysStr:daysStr,daysCount:validDays.length};
+  var res=ex?await fbUp('visitExemptions',ex.docId,flat):await fbAdd('visitExemptions',flat);
   var newDocId=res.name?res.name.split('/').pop():(ex?ex.docId:'');
   _exemptions[empId+'|'+wk]={docId:newDocId,days:validDays};
-  console.log('xSave OK:',empId,wk,validDays);
   return validDays;
 }
 
@@ -8130,7 +8278,7 @@ function adminDelSub(el){
 }
 
 async function doAdminDelSub(sid,sname){
-  await fetch(FB+'/subEmployees/'+sid+'?key='+KEY,{method:'DELETE'});
+  await fbDel('subEmployees',sid);
   var idx=subs.findIndex(function(s){return s.id===sid;});
   if(idx>-1)subs.splice(idx,1);
   var body=document.getElementById('emp-rating-body');
