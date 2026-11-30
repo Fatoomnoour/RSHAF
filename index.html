@@ -186,7 +186,7 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
 <!-- EMP DETAIL -->
 <div id="pg-emp-det" class="pg">
   <div class="bbar">
-    <button class="bbtn" onclick="go('pg-emps')">&#8592;</button>
+    <button class="bbtn" onclick="openSettings()">&#8592;</button>
     <span class="btitle" id="det-name"></span>
     <button onclick="openEditEmp()" style="background:#F2F2F7;color:#636366;border:none;border-radius:7px;padding:5px 10px;font-size:11px;cursor:pointer;">تعديل</button>
   </div>
@@ -333,6 +333,14 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
 </div>
 
 <!-- COMING -->
+<div id="pg-settings" class="pg">
+  <div class="bbar">
+    <button class="bbtn" onclick="go('pg-home')">&#8592;</button>
+    <span class="btitle">⚙️ الإعدادات</span>
+    <span style="width:30px;"></span>
+  </div>
+  <div class="body"><div id="set-body"><div class="load-st">جاري التحميل...</div></div></div>
+</div>
 <div id="pg-coming" class="pg">
   <div class="bbar">
     <button class="bbtn" onclick="go('pg-home')">&#8592;</button>
@@ -424,7 +432,7 @@ function go(id){var el=document.getElementById(id);if(!el){console.error('Page n
 // طبقة موحّدة: إعادة محاولة عند 429/أخطاء الشبكة، رسالة واضحة، كاش بالذاكرة، وجلب السجل الحديث فقط
 var FB_TTL=3*60*1000;          // مدة صلاحية الكاش (3 دقائق) — بعدها يُعاد الجلب عند الحاجة
 var FB_HISTORY_MONTHS=13;      // المجموعات الكبيرة تُجلب لآخر 13 شهراً فقط (قوائم الأشهر تصل 12 شهراً)
-var FB_DATED={visits2:1,dailyReports:1,empEvals:1,branchEvals:1,housingEvals:1,warehouseEvals:1};
+var FB_DATED={visits2:1,dailyReports:1,empEvals:1,branchEvals:1,housingEvals:1,warehouseEvals:1,customEvals:1};
 var _fbCache={};
 
 function fbToast(msg,kind){
@@ -599,7 +607,9 @@ async function loadAll(){
     fbGet('waRecords'),
     fbGet('empIssues'),
     fbGet('branchTransferLog'),
-    fbGet('subTransferLog')
+    fbGet('subTransferLog'),
+    fbGet('formDefs'),
+    fbGet('customEvals')
   ]);
   emps=results[0];
   subs=results[1];
@@ -624,6 +634,8 @@ async function loadAll(){
   window._housingEvals=results[8]||[];
   window._branchTransferLog=results[12]||[];
   window._subTransferLog=results[13]||[];
+  window._formDefs={};(results[14]||[]).forEach(function(d){window._formDefs[d.id]=d;});
+  window._customEvals=results[15]||[];
   await loadExemptions();
   
   await initBranchData();
@@ -638,16 +650,17 @@ async function loadAll(){
   } else if(curRole==='supervisor'){
     renderSupHome();
   }
+  loadLicenseBadge();
 }
 
 // ── HOME ──
 function buildHome(){
   document.getElementById('mgrid').innerHTML=MODS.map(function(m){
-    return '<div class="mcard" onclick="modClick(\''+m.id+'\',\''+m.n+'\',\''+m.i+'\')"><div class="mico">'+m.i+'</div><div class="mname">'+m.n+'</div></div>';
-  }).join('');
+    return '<div class="mcard"'+(m.id==='licenses'?' data-sec="licenses"':'')+' onclick="modClick(\''+m.id+'\',\''+m.n+'\',\''+m.i+'\')"><div class="mico">'+m.i+'</div><div class="mname">'+m.n+'</div></div>';
+  }).join('')+'<div class="mcard" onclick="openSettings()" style="border-color:#C7D2FE;background:#F5F5FF;"><div class="mico">⚙️</div><div class="mname">الإعدادات</div></div>';
 }
 function modClick(id,n,ico){
-  if(id==='employees'){go('pg-emps');}
+  if(id==='employees'){openSettings('sups');}
   else if(id==='monthly_review'){initMonthSel();renderReview();go('pg-review');}
   else if(id==='visits'){go('pg-visits');initVisitsPage();}
   else if(id==='daily'){go('pg-daily');initDailyPage();}
@@ -734,7 +747,7 @@ function openDet(id){
 }
 function irow(ico,lbl,val,badge){return'<div class="inforow"><span class="infoico">'+ico+'</span><div class="infotxt"><div class="infolvl">'+lbl+'</div><div class="infoval">'+val+'</div></div>'+(badge?badge:'')+'</div>';}
 function expBadge(ds){if(!ds)return'';var d=new Date(ds),n=new Date();n.setHours(0,0,0,0);var df=Math.ceil((d-n)/864e5);var c=df<0?'#DC2626':df<=30?'#D97706':'#16A34A';var bg=df<0?'#FEF2F2':df<=30?'#FFFBEB':'#ECFDF5';var t=df<0?'منتهية':df===0?'اليوم':df<=30?df+' يوم':'سارية';return'<span class="expbadge" style="color:'+c+';background:'+bg+';">'+t+'</span>';}
-async function delEmp(id,name){if(!confirm('حذف '+name+'؟'))return;await fbDel('employees',id);emps=emps.filter(function(x){return x.id!==id;});renderEmps();go('pg-emps');}
+async function delEmp(id,name){if(!confirm('حذف '+name+'؟'))return;await fbDel('employees',id);emps=emps.filter(function(x){return x.id!==id;});renderEmps();openSettings('sups');}
 
 // ── ADD/EDIT EMP ──
 function buildMT(){return MODS.filter(function(m){return !m.always;}).map(function(m){return'<div class="mt '+(selM[m.id]?'on':'')+'" onclick="togM(\''+m.id+'\')"><span class="mtico">'+m.i+'</span><span class="mtname">'+m.n+'</span><div class="mtchk">'+(selM[m.id]?'✓':'')+'</div></div>';}).join('');}
@@ -788,6 +801,7 @@ async function saveEmp(){
 
 // ── SUBS ──
 function renderSubs(){
+  _refreshSettingsIfOpen();
   var el=document.getElementById('sub-list');if(!el)return;
   if(!subs.length){el.innerHTML='<div class="empty-st"><div style="font-size:44px;">👤</div><div style="font-size:13px;margin-top:10px;">لا يوجد موظفون فرعيون</div></div>';return;}
   el.innerHTML=subs.map(function(s){
@@ -903,6 +917,7 @@ function initMonthSel(){
 function renderSupHome(){
   var body=document.getElementById('sup-body');if(!body||!curUser)return;
   var emp=curUser;
+  if(supType(emp)==='quality'){renderQualityHome(body,emp);setTimeout(renderBadges,50);return;}
   var mySubs=subs.filter(function(s){return s.supervisorId===emp.id;});
   var onLeaveCnt=mySubs.filter(function(s){return isOnLeave(s);}).length;
   var mods=emp.modules||[];
@@ -913,9 +928,10 @@ function renderSupHome(){
     '<div class="gsub">'+mySubs.length+' موظف فرعي'+(onLeaveCnt?' · '+onLeaveCnt+' بإجازة':'')+'</div></div>';
   h+='<div class="mgrid">';
   showMods.forEach(function(m){
-    h+='<div class="mcard"'+(m.id==="tasks"||m.id==="whatsapp"||m.id==="issues"?' data-sec="'+m.id+'"':'')+' onclick="supModById(\''+m.id+'\')">'+
+    h+='<div class="mcard"'+(m.id==="tasks"||m.id==="whatsapp"||m.id==="issues"||m.id==="licenses"?' data-sec="'+m.id+'"':'')+' onclick="supModById(\''+m.id+'\')">'+
       '<div class="mico">'+m.i+'</div><div class="mname">'+m.n+'</div></div>';
   });
+  if(customFormsFor(emp).length)h+='<div class="mcard" onclick="supModById(\'forms\')"><div class="mico">📝</div><div class="mname">النماذج</div></div>';
   h+='<div class="mcard" onclick="supModById(\'leaves\')">'+
     '<div class="mico">🌴</div><div class="mname">الإجازات</div></div>';
   // تقييمي تم حذفه — التقييم الشهري الآن موحد في monthly_review
@@ -927,8 +943,8 @@ function renderSupHome(){
 
 function supModById(id){
   var mod=MODS.find(function(m){return m.id===id;});
-  var name=mod?mod.n:(id==='leaves'?'الإجازات':id);
-  var ico=mod?mod.i:(id==='leaves'?'🌴':'');
+  var name=mod?mod.n:(id==='leaves'?'الإجازات':EXTRA_MOD_NAMES[id]?EXTRA_MOD_NAMES[id][0]:id);
+  var ico=mod?mod.i:(id==='leaves'?'🌴':EXTRA_MOD_NAMES[id]?EXTRA_MOD_NAMES[id][1]:'');
   onSupModClick(id,name,ico);
 }
 
@@ -947,7 +963,36 @@ function handleAdminBranchClick(el){
   var branches=emp?(emp.branches||[]).filter(function(b){return b&&b.name;}):[];
   var b=branches[idx];
   window._vBrId=bid;
-  if(b)openVisitModal(empId,idx,b.name,bid);
+  // التاريخ الافتراضي: اليوم إن كان ضمن الأسبوع المختار، وإلا سبت ذلك الأسبوع
+  var wk=window._adminVisitWeek||getWeekKey(),t=bizDate(),f=_ymd(wk);f.setDate(f.getDate()+6);
+  var def=(t>=wk&&t<=_fmt(f))?t:wk;
+  if(b)openVisitModal(empId,idx,b.name,bid,def);
+}
+// ── أسابيع زيارات المشرف (الأدمن): تنقّل بين الأسابيع وتعديل الزيارات والإعفاءات
+function adminWeekSelector(week,curWk){
+  var opts='',d=_ymd(curWk);
+  for(var i=0;i<12;i++){
+    var k=_fmt(d),f=new Date(d);f.setDate(d.getDate()+6);
+    opts+='<option value="'+k+'"'+(k===week?' selected':'')+'>'+(i===0?'هذا الأسبوع · ':'')+d.toLocaleDateString('ar',{day:'numeric',month:'short'})+' ← '+f.toLocaleDateString('ar',{day:'numeric',month:'short'})+'</option>';
+    d.setDate(d.getDate()-7);
+  }
+  var btn='padding:8px 12px;background:#F2F2F7;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer;';
+  return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:12px;">'+
+    '<button onclick="shiftAdminVisitWeek(-7)" style="'+btn+'" title="الأسبوع السابق">→</button>'+
+    '<select class="finp" style="margin:0;flex:1;" onchange="changeAdminVisitWeek(this.value)">'+opts+'</select>'+
+    '<button onclick="shiftAdminVisitWeek(7)" style="'+btn+'" title="الأسبوع التالي"'+(week>=curWk?' disabled':'')+'>←</button></div>';
+}
+function changeAdminVisitWeek(wk){window._adminVisitWeek=wk;renderVisits();}
+function shiftAdminVisitWeek(days){
+  var cur=getWeekKey(),d=_ymd(window._adminVisitWeek||cur);d.setDate(d.getDate()+days);
+  var k=_fmt(d);if(k>cur)k=cur;changeAdminVisitWeek(k);
+}
+function admEditVisitDay(el){
+  var empId=el.getAttribute('data-empid'),idx=parseInt(el.getAttribute('data-bidx')),bid=el.getAttribute('data-bid')||'';
+  var emp=emps.find(function(e){return e.id===empId;});
+  var b=emp?(emp.branches||[]).filter(function(x){return x&&x.name;})[idx]:null;
+  window._vBrId=bid;
+  if(b)openVisitModal(empId,idx,b.name,bid,el.getAttribute('data-date'));
 }
 
 // ── LEAVE HELPERS ──
@@ -993,8 +1038,8 @@ async function _cancelSubLeave(id){
 // ── HOME (SUPER) ──
 function buildHome(){
   document.getElementById('mgrid').innerHTML=MODS.map(function(m){
-    return '<div class="mcard" onclick="modClick(\''+m.id+'\',\''+m.n+'\',\''+m.i+'\')"><div class="mico">'+m.i+'</div><div class="mname">'+m.n+'</div></div>';
-  }).join('');
+    return '<div class="mcard"'+(m.id==='licenses'?' data-sec="licenses"':'')+' onclick="modClick(\''+m.id+'\',\''+m.n+'\',\''+m.i+'\')"><div class="mico">'+m.i+'</div><div class="mname">'+m.n+'</div></div>';
+  }).join('')+'<div class="mcard" onclick="openSettings()" style="border-color:#C7D2FE;background:#F5F5FF;"><div class="mico">⚙️</div><div class="mname">الإعدادات</div></div>';
 }
 function renderVisits(){
   var body=document.getElementById('visits-body');if(!body)return;
@@ -1028,9 +1073,10 @@ function renderVisits(){
   var emp=emps.find(function(e){return e.id===empId;});
   if(!emp){body.innerHTML='<div class="load-st">اختر موظفاً</div>';return;}
   var branches=(emp.branches||[]).filter(function(b){return b&&b.name;});
-  var week=getWeekKey();
+  var curWk=getWeekKey();
+  var week=window._adminVisitWeek||curWk;
   window._adminCurrentWeek=week;
-  var wkSat=new Date(week+'T00:00:00');
+  var wkSat=_ymd(week);
   var wkFri=new Date(wkSat); wkFri.setDate(wkSat.getDate()+6);
   var weekVisits=visitsList.filter(function(v){
     if(v.empId!==empId)return false;
@@ -1047,10 +1093,10 @@ function renderVisits(){
   var pct=weekTarget_calc?_vc.pct:0;
   var pctColor=pct>=100?'#34C759':pct>=50?'#FF9500':'#5046E5';
   window._supEmpId=emp.id;window._supWeekKey=week;
-  var h='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
+  var h=adminWeekSelector(week,curWk)+'<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;">'+
-    '<div><div style="font-size:13px;font-weight:600;">هذا الأسبوع</div>'+
-    '<div style="font-size:11px;color:#8E8E93;">'+getWeekLabel()+'</div></div>'+
+    '<div><div style="font-size:13px;font-weight:600;">'+(week===curWk?'هذا الأسبوع':'أسبوع سابق')+'</div>'+
+    '<div style="font-size:11px;color:#8E8E93;">'+getWeekLabelForKey(week)+'</div></div>'+
     '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+done+'/'+(weekTarget_calc||effectiveTarget)+'</div>'+
     '<div style="font-size:10px;color:#8E8E93;">زيارة</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;">'+
@@ -1088,17 +1134,20 @@ function renderVisits(){
       '</div>';
   });
   h+='</div>';
+  h+=ovBranchesSectionHtml(emp,wkSat,wkFri,curRole==='super');
   if(weekVisits.length){
     h+='<div class="sechd">سجل الأسبوع</div>';
     weekVisits.slice().sort(function(a,b){return (b.date||'').localeCompare(a.date||'');}).forEach(function(v){
       var b=branches.find(function(br){return br&&((v.branchId&&br.branchId===v.branchId)||(br.branchId===undefined&&parseInt(v.branchIdx)>=0));})||branches[parseInt(v.branchIdx)];
       h+='<div style="background:#fff;border-radius:10px;border:1px solid #E5E5EA;padding:10px 12px;margin-bottom:8px;display:flex;align-items:flex-start;gap:9px;">'+
         '<div style="font-size:18px;">'+(v.time==='morning'?'☀️':'🌙')+'</div>'+
-        '<div style="flex:1;"><div style="font-size:13px;font-weight:600;">'+(b?b.name:'—')+'</div>'+
+        '<div style="flex:1;"><div style="font-size:13px;font-weight:600;">'+(b?b.name:_branchNameById(v.branchId))+'</div>'+
         '<div style="font-size:11px;color:#8E8E93;">'+(v.time==='morning'?'صباحي':'مسائي')+' · '+v.date+'</div>'+
         (v.note?'<div style="font-size:11px;color:#5046E5;margin-top:2px;">'+v.note+'</div>':'')+
         '</div>'+
-        '<button onclick="delVisit(\''+v.id+'\')" style="font-size:10px;color:#DC2626;padding:3px 8px;background:#FEF2F2;border:none;border-radius:5px;cursor:pointer;">حذف</button>'+
+        '<div style="display:flex;flex-direction:column;gap:4px;">'+
+        (b?'<button onclick="admEditVisitDay(this)" data-empid="'+empId+'" data-bidx="'+branches.indexOf(b)+'" data-bid="'+(b.branchId||'')+'" data-date="'+v.date+'" style="font-size:10px;color:#5046E5;padding:3px 8px;background:#F5F5FF;border:none;border-radius:5px;cursor:pointer;">تعديل</button>':'')+
+        '<button onclick="delVisit(\''+v.id+'\')" style="font-size:10px;color:#DC2626;padding:3px 8px;background:#FEF2F2;border:none;border-radius:5px;cursor:pointer;">حذف</button></div>'+
         '</div>';
     });
   }
@@ -1308,17 +1357,8 @@ function openSetEmpPointsById(el){
 function openSetEmpPoints(empId){
   var emp=emps.find(function(e){return e.id===empId;});if(!emp)return;
   var pts=emp.points||{};
-  var SECTIONS=[
-    {id:'visits',    label:'الزيارات الأسبوعية',     icon:'🗺️'},
-    {id:'daily',     label:'التقارير اليومية',         icon:'📋'},
-    {id:'branch_rate',label:'تقييمات الفروع/المعمل',  icon:'🏪'},
-    {id:'emp_rating',label:'تقييمات الموظفين',         icon:'⭐'},
-    {id:'warehouse', label:'تقرير المستودع',            icon:'📦'},
-    {id:'housing',   label:'تقارير السكن',              icon:'🏠'},
-    {id:'tasks',     label:'المهام (خصم)',               icon:'✅'},
-    {id:'whatsapp',  label:'الواتساب (خصم)',             icon:'💬'},
-    {id:'issues',    label:'مشاكل الموظفين (خصم)',      icon:'⚠️'},
-  ];
+  window._setPointsEmpId=empId;
+  var SECTIONS=pointSections(emp);
   var html='<div class="shtitle">⚙️ نقاط أقسام — '+emp.name+'</div>';
   html+='<div style="font-size:11px;color:#8E8E93;margin-bottom:12px;text-align:center;">✓ مفعّل = يظهر للمشرف ويؤثر على التقييم</div>';
   SECTIONS.forEach(function(s){
@@ -1346,8 +1386,9 @@ function togglePtField(ck,id){
   if(ck.checked&&!parseInt(inp.value))inp.value=10;
 }
 async function saveEmpPoints(empId){
-  var SECTION_IDS=['visits','daily','branch_rate','emp_rating','warehouse','housing','tasks','whatsapp','issues'];
-  var pts={};
+  var _pe=emps.find(function(e){return e.id===empId;})||{};
+  var SECTION_IDS=pointSections(_pe).map(function(x){return x.id;});
+  var pts=Object.assign({},_pe.points||{});
   SECTION_IDS.forEach(function(id){
     var ck=document.getElementById('ck-'+id);
     var el=document.getElementById('pt-'+id);
@@ -1464,9 +1505,9 @@ async function initBranchData(){
 }
 
 // ── VISIT MODAL (ADMIN) ──
-function openVisitModal(empId,idx,brName,brId){
+function openVisitModal(empId,idx,brName,brId,dateDefault){
   window._vEmpId=empId; window._vIdx=parseInt(idx); window._vBrId=brId||'';
-  var today=bizDate();
+  var today=dateDefault||bizDate();
   var todayV=visitsList.filter(function(v){return v.empId===empId&&vMatchBranch(v,brId,idx)&&v.date===today;});
   var mc=todayV.filter(function(v){return v.time==='morning';}).length;
   var ec=todayV.filter(function(v){return v.time==='evening';}).length;
@@ -1733,6 +1774,7 @@ function sendReportWhatsApp(){
 function initVisitsPage(){
   var sel=document.getElementById('visits-emp-sel');
   if(sel)sel.innerHTML=emps.map(function(e){return'<option value="'+e.id+'">'+e.name+'</option>';}).join('');
+  window._adminVisitWeek=getWeekKey();
   Promise.all([loadExemptions(),fbGet('exemptRequests').then(function(r){window._exemptRequests=r||[];})]).then(function(){
     fbGet('visits2').then(function(r){visitsList=r;visitsLoaded=true;renderVisits();});
   });
@@ -1817,6 +1859,46 @@ function getBranchesForEmp(emp, from, to){
   return out;
 }
 
+// الفروع الرقابية للمشرف: زيارات فقط، بهدف أسبوعي خاص (ovTargetMorning/ovTargetEvening) يدخل في تقييم زياراته
+function getOversightBranches(emp,from,to){
+  var out=[];if(!emp)return out;
+  var s=new Date(from.getFullYear(),from.getMonth(),from.getDate()),e=_fmt(to);
+  _allBranchEntries().forEach(function(en){
+    var b=en.b;
+    if(!b.branchId||b.oversightSupId!==emp.id||en.owner===emp.id||!branchPerm(b,'oversight','visits'))return;
+    var days=[];
+    for(var d=new Date(s);_fmt(d)<=e;d.setDate(d.getDate()+1)){var ds=_fmt(d);if(b.startDate&&ds<b.startDate)continue;days.push(ds);}
+    if(days.length)out.push(Object.assign({},b,{targetMorning:b.ovTargetMorning||0,targetEvening:b.ovTargetEvening||0,
+      _ov:true,_primaryId:en.owner,_idx:-1,_days:days,_share:days.length/7,_historical:false}));
+  });
+  return out;
+}
+function _branchNameById(id){var en=_allBranchEntries().find(function(x){return x.b.branchId&&x.b.branchId===id;});return en?en.b.name:'—';}
+// قسم «الفروع الرقابية» في صفحة الزيارات الأسبوعية (للمشرف وللأدمن)
+function ovBranchesSectionHtml(emp,wkSat,wkFri,isAdmin){
+  var ov=getOversightBranches(emp,wkSat,wkFri);if(!ov.length)return '';
+  var s=_fmt(wkSat),e=_fmt(wkFri);
+  var h='<div class="sechd">👁️ فروع رقابية — زيارة فقط</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">';
+  ov.forEach(function(b){
+    var bv=(visitsList||[]).filter(function(v){return v.empId===emp.id&&v.branchId===b.branchId&&v.date>=s&&v.date<=e;});
+    var mV=bv.filter(function(v){return v.time==='morning';}).length,eV=bv.length-mV;
+    var tM=b.targetMorning,tE=b.targetEvening,c=Math.min(mV,tM)+Math.min(eV,tE),t=tM+tE;
+    var full=t>0&&c>=t;
+    h+='<div style="background:'+(c>0?'#F5FFF7':'#FAFAFF')+';border-radius:12px;border:1.5px dashed '+(full?'#34C759':c>0?'#FF9500':'#A5B4FC')+';padding:12px;cursor:pointer;" data-bid="'+b.branchId+'" data-empid="'+emp.id+'" data-bname="'+b.name+'" onclick="'+(isAdmin?'handleAdminOvBranchClick(this)':'handleOvBranchClick(this)')+'">'+
+      '<div style="font-size:12px;font-weight:600;margin-bottom:2px;">'+b.name+'</div>'+
+      '<div style="font-size:10px;color:#8E8E93;margin-bottom:3px;">الأساسي: '+_empName(b._primaryId)+'</div>'+
+      '<div style="display:flex;gap:4px;margin-bottom:3px;"><span style="font-size:10px;background:#FFFBEB;color:#92400E;padding:1px 5px;border-radius:4px;">☀️ '+Math.min(mV,tM)+'/'+tM+'</span><span style="font-size:10px;background:#EEF0FF;color:#3730A3;padding:1px 5px;border-radius:4px;">🌙 '+Math.min(eV,tE)+'/'+tE+'</span></div>'+
+      '<div style="font-size:10px;font-weight:600;color:'+(full?'#34C759':'#636366')+';">'+(t?(full?'✓ مكتمل':c+'/'+t):'بدون هدف')+'</div></div>';
+  });
+  return h+'</div>';
+}
+function handleOvBranchClick(el){openSupVisitModal(-1,el.getAttribute('data-bid'));}
+function handleAdminOvBranchClick(el){
+  var wk=window._adminVisitWeek||getWeekKey(),t=bizDate(),f=_ymd(wk);f.setDate(f.getDate()+6);
+  window._vBrId=el.getAttribute('data-bid');
+  openVisitModal(el.getAttribute('data-empid'),-1,el.getAttribute('data-bname'),el.getAttribute('data-bid'),(t>=wk&&t<=_fmt(f))?t:wk);
+}
+
 // حساب زيارات مشرف في فترة (أسبوع كامل أو جزء أسبوع داخل الشهر)
 // الهدف يُحسب بنسبة الأيام التي كان الفرع فيها عند المشرف. الإعفاء: كل يوم معفى = 1/6 من الهدف الأسبوعي (أسبوع العمل 6 أيام + يوم أوف).
 function calcVisitsRange(emp,from,to,weekKey){
@@ -1824,6 +1906,8 @@ function calcVisitsRange(emp,from,to,weekKey){
   var brs=getBranchesForEmp(emp,from,to);
   var vis=(visitsList||[]).filter(function(v){return v.empId===emp.id&&(v.date||'')>=s&&(v.date||'')<=e;});
   var target=0,counted=0,dayBase=0,rows=[];
+  brs=brs.filter(function(b){return branchPerm(b,'primary','visits');}); // صلاحية الزيارات موقوفة للأساسي → خارج الهدف
+  brs=brs.concat(getOversightBranches(emp,from,to)); // الفروع الرقابية بهدفها الخاص
   brs.forEach(function(b){
     var own={};b._days.forEach(function(d){own[d]=1;});
     var bv=vis.filter(function(v){return own[v.date]&&vMatchBranch(v,b.branchId||'',b._idx);});
@@ -1917,7 +2001,7 @@ function renderSupVisitsPage(body, selectedWeek){
     '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+done+'/'+effectiveTarget+'</div><div style="font-size:10px;color:#8E8E93;">زيارة</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+pctColor+';border-radius:4px;"></div></div></div>';
   h+='<div style="margin-top:8px;margin-bottom:12px;">'+((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="pending";})?'<div style="background:#FFFBEB;border-radius:7px;padding:6px 10px;font-size:11px;color:#92400E;">⏳ طلب قيد المراجعة</div>':((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="approved";})?'<div style="background:#ECFDF5;border-radius:7px;padding:6px 10px;font-size:11px;color:#065F46;font-weight:600;">✓ موافق على الإعفاء</div>':'<button onclick="openExemptRequestFn()" style="width:100%;padding:7px;background:#F9F9FB;color:#636366;border:1px dashed #C7C7CC;border-radius:7px;font-size:11px;cursor:pointer;">⚡ طلب إعفاء من زيارة</button>'))+'</div>';
-  if(!branches.length){h+='<div class="empty-st"><div style="font-size:36px;">🗺️</div><div style="font-size:13px;margin-top:10px;">لا توجد فروع</div></div>';body.innerHTML=h;return;}
+  if(!branches.length&&!getOversightBranches(emp,wkSat,wkFri).length){h+='<div class="empty-st"><div style="font-size:36px;">🗺️</div><div style="font-size:13px;margin-top:10px;">لا توجد فروع</div></div>';body.innerHTML=h;return;}
   h+='<div class="sechd">الفروع — اضغط لتسجيل</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">';
   branches.forEach(function(b,i){
     var brV=weekVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
@@ -1936,13 +2020,14 @@ function renderSupVisitsPage(body, selectedWeek){
       '<div style="font-size:10px;font-weight:600;color:'+bColor+';">'+(bPct>=100?'✓ مكتمل':counted+'/'+bTarget)+'</div></div>';
   });
   h+='</div>';
+  h+=ovBranchesSectionHtml(emp,wkSat,wkFri,curRole==='super');
   if(weekVisits.length){
     h+='<div class="sechd">سجل الأسبوع</div>';
     weekVisits.slice().sort(function(a,b){return (b.date||'').localeCompare(a.date||'');}).forEach(function(v){
       var b=branches.find(function(br){return br&&((v.branchId&&br.branchId===v.branchId)||(!v.branchId&&branches.indexOf(br)===parseInt(v.branchIdx)));});if(!b)b=branches[parseInt(v.branchIdx)];
       h+='<div style="background:#fff;border-radius:10px;border:1px solid #E5E5EA;padding:10px 12px;margin-bottom:8px;display:flex;align-items:flex-start;gap:9px;">'+
         '<div style="font-size:18px;">'+(v.time==='morning'?'☀️':'🌙')+'</div>'+
-        '<div style="flex:1;"><div style="font-size:13px;font-weight:600;">'+(b?b.name:'—')+'</div>'+
+        '<div style="flex:1;"><div style="font-size:13px;font-weight:600;">'+(b?b.name:_branchNameById(v.branchId))+'</div>'+
         '<div style="font-size:11px;color:#8E8E93;">'+(v.time==='morning'?'صباحي':'مسائي')+' · '+v.date+'</div>'+
         (v.note?'<div style="font-size:11px;color:#5046E5;margin-top:2px;">'+v.note+'</div>':'')+
         '</div><button onclick="delSupVisit(\''+v.id+'\')" style="font-size:10px;color:#DC2626;padding:3px 8px;background:#FEF2F2;border:none;border-radius:5px;cursor:pointer;">حذف</button></div>';
@@ -1951,10 +2036,13 @@ function renderSupVisitsPage(body, selectedWeek){
   body.innerHTML=h;
 }
 
-function openSupVisitModal(idx){
+function openSupVisitModal(idx,ovBid){
   window._supVisitBranchIdx=idx; window._svTime='morning';
   var emp=curUser,branches=emp?(emp.branches||[]).filter(function(b){return b&&b.name;}):[];
-  var b=branches[idx],brName=b?b.name:'الفرع';
+  var b=branches[idx];
+  if(ovBid){var en=_allBranchEntries().find(function(x){return x.b.branchId===ovBid;});b=en?en.b:null;idx=-1;window._supVisitBranchIdx=-1;}
+  if(!b){alert('الفرع غير موجود');return;}
+  var brName=(ovBid?'👁️ ':'')+b.name;
   var today=bizDate();
   window._svBrId=b.branchId||''; var todayV=visitsList.filter(function(v){return v.empId===emp.id&&vMatchBranch(v,b.branchId,idx)&&v.date===today;});
   var mc=todayV.filter(function(v){return v.time==='morning';}).length;
@@ -2249,7 +2337,10 @@ function onSupModClick(id,name,ico){
   document.getElementById('sup-mod-title').textContent=name;
   var body=document.getElementById('sup-mod-body');
   go('pg-sup-mod');
-  if(id==='visits'){initSupVisits(body);}
+  if(id==='q_emp'){renderQEmpPage(body);}
+  else if(id==='q_branch'){renderQBranchPage(body);}
+  else if(id==='forms'){renderFormsPage(body);}
+  else if(id==='visits'){initSupVisits(body);}
   else if(id==='daily'){initSupDailyMod(body);}
   else if(id==='leaves'){renderSupLeavesList(body);}
   else if(id==='employees'){renderSupEmployees(body);}
@@ -2747,6 +2838,7 @@ function renderSupReview(body){
 function _calcSupSections(emp,year,month){
   var points=emp.points||{};
   var sections=[];
+  if(supType(emp)==='quality')return _extraSections(emp,year,month);
 
   // 1. الزيارات الأسبوعية
   var vPts=parseInt(points.visits)||0;
@@ -2841,7 +2933,7 @@ function _calcSupSections(emp,year,month){
     sections.push({icon:'⚠️',label:'مشاكل الموظفين',pts:isPts,pct:isPct,earned:isEarned,deduction:isDeduct,detail:isr.count+' مشكلة'+(isDeduct>0?' · خصم '+isDeduct:'')});
   }
 
-  return sections;
+  return sections.concat(_extraSections(emp,year,month));
 }
 
 function refreshSupReview(){var b=document.getElementById('sup-mod-body');if(b)renderSupReview(b);}
@@ -3226,8 +3318,8 @@ var FORM_LAB=[
 function openEvalForm(subId){
   var sub=subs.find(function(s){return s.id===subId;});
   if(!sub){alert('موظف غير موجود');return;}
-  // نموذج موحد للجميع
-  var form=FORM_BRANCH;
+  // النموذج من منشئ النماذج (الأصل = نموذج البرنامج الحالي)؛ مدير الجودة له نموذجه
+  var form=formSections(isQualityUser()?'q_emp_eval':'emp_eval');
   var maxPts=form.reduce(function(s,sec){return s+sec.items.length*5;},0);
   var today=bizDate();
   
@@ -3348,6 +3440,8 @@ async function saveEvalForm(subId){
     date:bizDate(),
     savedAt:new Date().toISOString(),
     formType:'branch',
+    formId:isQualityUser()?'q_emp_eval':'emp_eval',
+    evaluatorRole:isQualityUser()?'quality':'primary',
     scores:scores,
     total:total,
     maxPts:max,
@@ -3363,7 +3457,7 @@ async function saveEvalForm(subId){
   try{await savePDFRecord('empEvalPDFs',buildEmpEvalPDF(Object.assign({id:nid},data)));}catch(e){}
   closeM();
   var body=document.getElementById('sup-mod-body');
-  if(body)renderSupEvalsList(body);
+  if(body){if(isQualityUser())renderQEmpPage(body);else renderSupEvalsList(body);}
   alert('✓ تم حفظ التقييم\n'+sub.name+': '+total+'/'+max+' ('+grade+')');
 }
 
@@ -3399,7 +3493,7 @@ function renderSupEvalsList(body){
   }
   activeSubs.forEach(function(sub){
     var onLeave=isOnLeave(sub);
-    var subEvals=evals.filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});
+    var subEvals=evals.filter(function(e){return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});
     var required=onLeave?0:(sub.evalCount||1);
     var done=subEvals.length;
     var remaining=Math.max(0,required-done);
@@ -3407,7 +3501,10 @@ function renderSupEvalsList(body){
     var lastEval=subEvals[0];
     h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(onLeave?'#E5E5EA':done>=required?'#34C759':done>0?'#F59E0B':'#E5E5EA')+';padding:13px;margin-bottom:10px;'+(onLeave?'opacity:0.6;':'')+'">'; 
     h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">';
-    h+='<div style="flex:1;"><div style="font-size:14px;font-weight:700;">'+sub.name+(onLeave?' <span class="leavebadge">🌴 إجازة</span>':'')+'</div>';
+    var hc=certDaysLeft(sub.healthCertExpiry);
+    var hcWarn=hc!==null&&hc<=30;
+    h+='<div style="flex:1;"><div style="font-size:14px;font-weight:700;'+(hcWarn?'background:#FEE2E2;color:#B91C1C;border-radius:6px;padding:2px 7px;display:inline-block;':'')+'">'+sub.name+(onLeave?' <span class="leavebadge">🌴 إجازة</span>':'')+'</div>'+
+      (hcWarn?'<div style="font-size:11px;color:#DC2626;font-weight:600;margin-top:3px;">🩺 '+(hc<0?'الشهادة الصحية منتهية منذ '+(-hc)+' يوم':hc===0?'الشهادة الصحية تنتهي اليوم':'الشهادة الصحية تنتهي خلال '+hc+' يوم')+'</div>':'');
     h+='<div style="font-size:11px;color:#8E8E93;">'+(sub.role||'موظف فرعي')+'</div></div>';
     if(onLeave){
       h+='<div style="text-align:center;font-size:11px;color:#8E8E93;">مستثنى من<br>التقييم</div>';
@@ -3591,7 +3688,7 @@ function renderLabAdminPage(body){
     h+='<div style="font-size:12px;color:#8E8E93;padding:10px;background:#F9F9FB;border-radius:9px;">لا يوجد موظفون — اضغط إدارة موظفي المعمل</div>';
   } else {
     labEmps.forEach(function(sub){
-      var subEvals=(window._empEvals||[]).filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);});
+      var subEvals=(window._empEvals||[]).filter(function(e){return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);});
       var done=subEvals.length;
       var ec=done>=empEvalReq?'#16A34A':done>0?'#D97706':'#C7C7CC';
       var last=subEvals.sort(function(a,b){return (b.date||'').localeCompare(a.date||'');})[0];
@@ -3733,7 +3830,7 @@ function renderSupLabPage(body){
     h+='<div style="font-size:12px;color:#8E8E93;padding:10px;">لا يوجد موظفون</div>';
   } else {
     labEmps.forEach(function(sub){
-      var subEvals=(window._empEvals||[]).filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);});
+      var subEvals=(window._empEvals||[]).filter(function(e){return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);});
       var done=subEvals.length;
       var ec=done>=empEvalReq?'#16A34A':done>0?'#D97706':'#C7C7CC';
       h+='<div style="background:#fff;border-radius:11px;border:1px solid '+(done>=empEvalReq?'#34C759':'#E5E5EA')+';padding:11px;margin-bottom:8px;">';
@@ -3786,7 +3883,7 @@ var BFORM_LAB=[
 ];
 
 function openLabEval(){
-  var form=BFORM_LAB;
+  var form=formSections('lab_facility');
   var total=form.reduce(function(s,sec){return s+sec.items.length;},0);
   var today=bizDate();
   var html='<div class="shtitle">تقييم معمل حلا</div>';
@@ -3883,7 +3980,7 @@ function evalLabEmpRating(emp, year, month){
   var totalDone=0;
   labEmps.forEach(function(sub){
     var done=(window._empEvals||[]).filter(function(e){
-      return e.subId===sub.id&&(e.date||'').startsWith(monthKey);
+      return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);
     }).length;
     totalDone+=Math.min(done,empEvalReq);
   });
@@ -3924,11 +4021,11 @@ function renderAdminEmpRating(body){
     var sup=emps.find(function(e){return e.id===sid;});
     h+='<div class="sechd">'+(sup?sup.name:'غير معيّن')+'</div>';
     bySuper[sid].forEach(function(sub){
-      var subEvals=evals.filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');})[0];
+      var subEvals=evals.filter(function(e){return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');})[0];
       var required=sub.evalCount||0;
-      var done=evals.filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);}).length;
+      var done=evals.filter(function(e){return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);}).length;
       var color=required===0?'#8E8E93':done>=required?'#16A34A':done>0?'#D97706':'#C7C7CC';
-      var lastEval=evals.filter(function(e){return e.subId===sub.id&&(e.date||'').startsWith(monthKey);}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');})[0];
+      var lastEval=evals.filter(function(e){return e.subId===sub.id&&e.evaluatorRole!=='quality'&&(e.date||'').startsWith(monthKey);}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');})[0];
       h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(done>=required&&required>0?'#34C759':done>0?'#F59E0B':'#E5E5EA')+';padding:13px;margin-bottom:10px;">';
       h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">';
       h+='<div style="flex:1;"><div style="font-size:14px;font-weight:700;">'+sub.name+'</div>';
@@ -3937,7 +4034,6 @@ function renderAdminEmpRating(body){
       h+='<div style="text-align:center;"><div style="font-size:18px;font-weight:800;color:'+color+';">'+done+(required>0?'/'+required:'')+'</div>';
       h+='<div style="font-size:10px;color:'+color+';">'+(required===0?'—':done>=required?'✓ مكتمل':done>0?'جاري':'لم يبدأ')+'</div></div>';
       h+='<button data-sid="'+sub.id+'" onclick="adminOpenEvalSettings(this)" style="padding:6px 10px;background:#F2F2F7;border:none;border-radius:8px;font-size:12px;cursor:pointer;">⚙️</button>';
-      h+='<button data-sid="'+sub.id+'" data-sname="'+sub.name+'" onclick="adminDelSub(this)" style="padding:6px 10px;background:#FEF2F2;color:#DC2626;border:none;border-radius:8px;font-size:12px;cursor:pointer;">🗑</button>';
       h+='</div></div>';
       if(lastEval){
         var lc=lastEval.pct>=80?'#16A34A':lastEval.pct>=64?'#D97706':'#DC2626';
@@ -4181,7 +4277,7 @@ function renderSupWarehousePage(body){
 
 // نموذج تقييم المستودع
 function openWarehouseEval(){
-  var form=BFORM_WAREHOUSE;
+  var form=formSections('warehouse');
   var total=form.reduce(function(s,sec){return s+sec.items.length;},0);
   var today=bizDate();
   var html='<div class="shtitle">تقييم المستودع</div>';
@@ -4264,6 +4360,7 @@ function evalBranchRating(emp, year, month){
   var first=new Date(year,month,1),last=new Date(year,month+1,0),dim=last.getDate();
   var branches=getBranchesForEmp(emp,first,last).filter(function(b){
     if(b.isLabBranch||(b.name||'').indexOf('معمل')!==-1)return false;
+    if(!branchPerm(b,'primary','branch_eval'))return false;
     return (b.reqMorning||0)+(b.reqEvening||0)>0;
   });
   if(!branches.length)return{noData:true};
@@ -4420,7 +4517,7 @@ function renderHousingAdminPage(body){
       h+='</div>';
       if(last){
         var lc2=last.pct>=80?'#16A34A':last.pct>=50?'#D97706':'#DC2626';
-        h+='<div style="font-size:10px;color:#8E8E93;margin-top:6px;">'+last.date+' \u2014 <span style="color:'+lc2+';font-weight:600;">'+last.yes+'/'+HOUSING_FORM.length+' \u0645\u0637\u0627\u0628\u0642 ('+last.pct+'% \u00b7 '+last.grade+')</span></div>';
+        h+='<div style="font-size:10px;color:#8E8E93;margin-top:6px;">'+last.date+' \u2014 <span style="color:'+lc2+';font-weight:600;">'+last.yes+'/'+formItems('housing').length+' \u0645\u0637\u0627\u0628\u0642 ('+last.pct+'% \u00b7 '+last.grade+')</span></div>';
       }
       h+='</div>';
     });
@@ -4488,7 +4585,7 @@ function renderSupHousingPage(body){
     h+='<div style="height:100%;width:'+Math.min(100,Math.round(done/req*100))+'%;background:'+c+';border-radius:3px;"></div></div>';
     if(last){
       var lc=last.pct>=80?'#16A34A':last.pct>=50?'#D97706':'#DC2626';
-      h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:7px;">\u0622\u062e\u0631 \u062a\u0642\u0631\u064a\u0631: '+last.date+' \u2014 <span style="color:'+lc+';font-weight:600;">'+last.yes+'/'+HOUSING_FORM.length+' \u0645\u0637\u0627\u0628\u0642 ('+last.grade+')</span></div>';
+      h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:7px;">\u0622\u062e\u0631 \u062a\u0642\u0631\u064a\u0631: '+last.date+' \u2014 <span style="color:'+lc+';font-weight:600;">'+last.yes+'/'+formItems('housing').length+' \u0645\u0637\u0627\u0628\u0642 ('+last.grade+')</span></div>';
     }
     h+='<button data-bidx="'+i+'" data-bname="'+b.name+'" data-bid="'+(b.branchId||'')+'" onclick="_housingBtn(this)" style="width:100%;padding:10px;background:'+(completed?'#F2F2F7':'#5046E5')+';color:'+(completed?'#1C1C1E':'#fff')+';border:none;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;">'+(completed?'+ \u062a\u0642\u0631\u064a\u0631 \u0625\u0636\u0627\u0641\u064a':'\ud83d\udccb \u0631\u0641\u0639 \u0627\u0644\u062a\u0642\u0631\u064a\u0631')+'</button>';
     h+='</div>';
@@ -4506,11 +4603,11 @@ function _housingBtn(el){
 function openHousingForm(branchIdx,branchName,branchId){
   window._hsBrId=branchId||'';
   var today=bizDate();
-  var total=HOUSING_FORM.length;
+  var total=formItems('housing').length;
   var html='<div class="shtitle">\u062a\u0642\u0631\u064a\u0631 \u0633\u0643\u0646 \u2014 '+branchName+'</div>';
   html+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:12px;">'+today+' \u00b7 '+total+' \u0628\u0646\u0648\u062f</div>';
   html+='<div style="background:#F9F9FB;border-radius:10px;padding:11px;margin-bottom:10px;">';
-  HOUSING_FORM.forEach(function(item,i){
+  formItems('housing').forEach(function(item,i){
     var id='hsi_'+i;
     html+='<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid #F2F2F7;">';
     html+='<div style="font-size:12px;color:#1C1C1E;flex:1;padding-left:10px;">'+item+'</div>';
@@ -4533,7 +4630,7 @@ function openHousingForm(branchIdx,branchName,branchId){
 }
 
 function updateHousingTotal(){
-  var total=window._hsTotal||HOUSING_FORM.length,yes=0;
+  var total=window._hsTotal||formItems('housing').length,yes=0;
   for(var i=0;i<total;i++){var s=document.querySelector('input[name=hsi_'+i+']:checked');if(s&&s.value==='1')yes++;}
   var pct=Math.round(yes/total*100);
   var c=pct>=80?'#16A34A':pct>=50?'#D97706':'#DC2626';
@@ -4542,7 +4639,7 @@ function updateHousingTotal(){
 }
 
 async function saveHousingEval(branchIdx,branchName){
-  var total=window._hsTotal||HOUSING_FORM.length;
+  var total=window._hsTotal||formItems('housing').length;
   var scores=[],missing=0;
   for(var i=0;i<total;i++){var s=document.querySelector('input[name=hsi_'+i+']:checked');if(!s){missing++;scores.push(-1);}else scores.push(parseInt(s.value));}
   if(missing>0&&!confirm(missing+' \u0628\u0646\u062f \u0644\u0645 \u064a\u064f\u062d\u062f\u062f. \u0645\u062a\u0627\u0628\u0639\u0629\u061f'))return;
@@ -4583,6 +4680,7 @@ function evalHousingRating(emp, year, month){
 // ══════════════════════════════════════════════════════════
 
 // ── بنود تقييم الفروع ──
+function _beCats(){return formSections(isQualityUser()?'q_branch_eval':'branch_eval').map(function(x){return{cat:x.sec,items:x.items};});}
 var BRANCH_EVAL_ITEMS = [
   {cat:'النظافة والترتيب', items:['نظافة الطاولات والكراسي','نظافة الأرضيات','نظافة المطبخ وأدوات التحضير','نظافة الحمامات','ترتيب العرض والديكور']},
   {cat:'الخدمة والموظفون', items:['الزي الرسمي والمظهر','الترحيب بالعملاء','سرعة الخدمة','التعامل مع الشكاوى','الحضور والانضباط']},
@@ -4606,7 +4704,7 @@ function openBranchEvalForm(branchIdx,branchId,branchName){
   window._beBranchName=branchName;
   var today=bizDate();
   var totalItems=0;
-  BRANCH_EVAL_ITEMS.forEach(function(cat){totalItems+=cat.items.length;});
+  _beCats().forEach(function(cat){totalItems+=cat.items.length;});
   var html='<div class="shtitle">تقييم فرع — '+branchName+'</div>';
   html+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:8px;">'+today+'</div>';
   html+='<div style="margin-bottom:10px;">';
@@ -4617,7 +4715,7 @@ function openBranchEvalForm(branchIdx,branchId,branchName){
   html+='</div>';
   window._beShift='morning';
   var itemIdx=0;
-  BRANCH_EVAL_ITEMS.forEach(function(cat,ci){
+  _beCats().forEach(function(cat,ci){
     html+='<div style="background:#F9F9FB;border-radius:10px;padding:10px;margin-bottom:10px;">';
     html+='<div style="font-size:12px;font-weight:700;color:#5046E5;margin-bottom:8px;">'+cat.cat+'</div>';
     cat.items.forEach(function(item){
@@ -4680,7 +4778,8 @@ async function saveBranchEvalForm(){
     branchIdx:window._beBranchIdx,branchId:window._beBranchId,branchName:window._beBranchName,
     shift:window._beShift||'morning',
     date:bizDate(),savedAt:new Date().toISOString(),
-    formType:'branch_eval',scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes
+    formType:isQualityUser()?'quality_branch':'branch_eval',scores:scores,yes:yes,total:total,pct:pct,grade:grade,notes:notes,
+    itemLabels:[].concat.apply([],_beCats().map(function(c){return c.items;}))
   };
   var res=await fbAdd('branchEvals',data);
   var newId=res&&res.name?res.name.split('/').pop():'';
@@ -4692,7 +4791,7 @@ async function saveBranchEvalForm(){
   await savePDFRecord('branchEvalPDFs',pdfData);
   closeM();
   var body=document.getElementById('sup-mod-body');
-  if(body)renderBranchEvalsList(body);
+  if(body){if(isQualityUser())renderQBranchPage(body);else renderBranchEvalsList(body);}
   alert('✓ تم الحفظ: '+window._beBranchName+'\n'+yes+'/'+total+' ('+grade+')');
 }
 
@@ -4702,7 +4801,7 @@ async function saveBranchEvalForm(){
 
 function buildBranchEvalPDF(data){
   var items=[]; var idx=0;
-  BRANCH_EVAL_ITEMS.forEach(function(cat){
+  _beCats().forEach(function(cat){
     cat.items.forEach(function(item){
       items.push({label:item,cat:cat.cat,val:data.scores[idx]||0});idx++;
     });
@@ -4740,7 +4839,7 @@ function buildHousingEvalPDF(data){
     type:'housing_eval',title:'تقرير سكن — '+data.branchName,
     date:data.date,supervisor:data.supervisorName,branch:data.branchName,
     yes:data.yes,total:data.total,pct:data.pct,grade:data.grade,
-    notes:data.notes||'',items:HOUSING_FORM.map(function(f,i){return{label:f,val:data.scores?data.scores[i]:0};}),
+    notes:data.notes||'',items:formItems('housing').map(function(f,i){return{label:f,val:data.scores?data.scores[i]:0};}),
     savedAt:data.savedAt
   };
 }
@@ -8570,7 +8669,7 @@ function showM(html){
   ov.innerHTML='<div class="sheet">'+html+'</div>';
   ov.style.display='flex';
 }
-function closeM(){var ov=document.getElementById('ov');if(ov)ov.style.display='none';}
+function closeM(){var ov=document.getElementById('ov');if(ov)ov.style.display='none';setTimeout(_refreshSettingsIfOpen,0);}
 
 // ══ نظام الإشعارات (Badges) ══
 var _badges={tasks:0,whatsapp:0,issues:0};
@@ -8605,7 +8704,7 @@ async function loadBadges(){
 }
 
 function renderBadges(){
-  ['tasks','whatsapp','issues'].forEach(function(sec){
+  ['tasks','whatsapp','issues','licenses'].forEach(function(sec){
     var cnt=_badges[sec]||0;
     document.querySelectorAll('.mcard[data-sec="'+sec+'"]').forEach(function(card){
       var old=card.querySelector('.mbadge');if(old)old.remove();
@@ -8639,6 +8738,546 @@ async function markSeen(section){
   renderBadges();
 }
 
+// عدد الأيام المتبقية لتاريخ انتهاء (YYYY-MM-DD) — null إن لم يُحدَّد
+function certDaysLeft(ds){
+  if(!ds||!/^\d{4}-\d{2}-\d{2}$/.test(ds))return null;
+  return Math.round((_ymd(ds)-_ymd(bizDate()))/864e5);
+}
+// عدد التراخيص المنتهية أو التي تنتهي خلال 30 يوماً لفروع معيّنة (للتنبيه الأحمر على أيقونة التراخيص)
+function countExpiringLicenses(branches,docs){
+  var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
+  var n=0;
+  (branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic;}).forEach(function(b){
+    var lic=licMap[b.branchId||b.name]||{};
+    LICENSE_FIELDS.forEach(function(f){var d=certDaysLeft(lic[f.key]);if(d!==null&&d<=30)n++;});
+  });
+  return n;
+}
+async function loadLicenseBadge(){
+  try{
+    var docs=await fbGet('branchLicenses');
+    var br=curRole==='supervisor'&&curUser?(curUser.branches||[]).filter(function(b){return branchPerm(b,'primary','licenses');}):[].concat.apply([],(emps||[]).map(function(e){return e.branches||[];}));
+    _badges.licenses=countExpiringLicenses(br,docs);
+    renderBadges();
+  }catch(e){console.warn('license badge',e);}
+}
+
+// ══════════ الإعدادات (الأدمن) ══════════
+var SUP_TYPES={branch:'مشرف فروع',branch_oversight:'مشرف فروع + إشراف رقابي',quality:'مدير جودة'};
+var PERM_TYPES=[{k:'visits',n:'الزيارات'},{k:'branch_eval',n:'تقييم الفرع'},{k:'housing',n:'تقييم السكن'},{k:'emp_eval',n:'تقييم الموظفين'},{k:'licenses',n:'التراخيص'}];
+var PERM_ROLES=[{k:'primary',n:'الأساسي'},{k:'oversight',n:'الرقابي',only:['visits']},{k:'quality',n:'الجودة'}];
+var PERM_DEFAULT={primary:{visits:1,branch_eval:1,housing:1,emp_eval:1,licenses:1},oversight:{visits:1},quality:{visits:1,branch_eval:1,emp_eval:1}};
+function supType(e){return (e&&e.supType)||'branch';}
+// صلاحية دور على فرع (الافتراضي إن لم تُحدَّد)
+function branchPerm(b,role,type){
+  var p=b&&b.perms&&b.perms[role];
+  if(p&&p[type]!==undefined)return !!p[type];
+  return !!((PERM_DEFAULT[role]||{})[type]);
+}
+function _empName(id){var e=emps.find(function(x){return x.id===id;});return e?e.name:'—';}
+function openSettings(tab){window._setTab=tab||window._setTab||'sups';go('pg-settings');renderSettings();}
+function setTab(t){window._setTab=t;renderSettings();}
+function renderSettings(){
+  var body=document.getElementById('set-body');if(!body)return;
+  var tab=window._setTab||'sups';
+  var tabs=[['sups','👔 المشرفون'],['subs','👥 الموظفون'],['branches','🏪 الفروع'],['reports','📝 التقارير']];
+  var h='<div style="display:flex;gap:6px;overflow-x:auto;margin-bottom:14px;padding-bottom:2px;">';
+  tabs.forEach(function(t){
+    h+='<button onclick="setTab(\''+t[0]+'\')" style="flex:1;white-space:nowrap;padding:9px 10px;border:none;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;'+
+      (tab===t[0]?'background:#5046E5;color:#fff;':'background:#F2F2F7;color:#3A3A3C;')+'">'+t[1]+'</button>';
+  });
+  h+='</div>';
+  if(tab==='sups')h+=_setSupsHtml();
+  else if(tab==='subs')h+=_setSubsHtml();
+  else if(tab==='branches')h+=_setBranchesHtml();
+  else h+=_setReportsHtml();
+  body.innerHTML=h;
+}
+function _refreshSettingsIfOpen(){var pg=document.getElementById('pg-settings');if(pg&&pg.classList.contains('on'))renderSettings();}
+
+// ── المشرفون ──
+function _setSupsHtml(){
+  var h='<button onclick="openAddEmp()" style="width:100%;padding:11px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px;">+ إضافة مشرف</button>';
+  if(!emps.length)return h+'<div class="empty-st">لا يوجد مشرفون</div>';
+  emps.forEach(function(e){
+    var t=supType(e);
+    var nBr=(e.branches||[]).filter(function(b){return b&&b.name;}).length;
+    var nOv=0,nQ=0;
+    emps.forEach(function(x){if(supType(x)==='quality')return;(x.branches||[]).forEach(function(b){if(b&&b.name&&b.oversightSupId===e.id)nOv++;if(b&&b.name&&qEnabled(b)&&!b.isLabBranch)nQ++;});});
+    var nSubs=subs.filter(function(s){return s.supervisorId===e.id;}).length;
+    h+='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:13px;margin-bottom:10px;">';
+    h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">';
+    h+='<div style="font-size:14px;font-weight:700;">'+e.name+'</div>';
+    h+='<button data-id="'+e.id+'" onclick="setOpenDet(this)" style="padding:5px 11px;background:#F2F2F7;border:none;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;">التفاصيل ›</button></div>';
+    h+='<label class="flbl">نوع الإشراف</label><select class="finp" data-id="'+e.id+'" onchange="setSupType(this)" style="margin-bottom:8px;">';
+    Object.keys(SUP_TYPES).forEach(function(k){h+='<option value="'+k+'"'+(k===t?' selected':'')+'>'+SUP_TYPES[k]+'</option>';});
+    h+='</select>';
+    h+='<div style="font-size:11px;color:#636366;">'+
+      (t==='quality'?'🔍 يشرف على '+nQ+' فرع (المفعّل لها مشرف الجودة)':'🏪 '+nBr+' فرع أساسي'+(t==='branch_oversight'?' · 👁️ '+nOv+' فرع رقابي':''))+
+      ' · 👥 '+nSubs+' موظف</div>';
+    if(t!=='branch_oversight'&&nOv)h+='<div style="font-size:10px;color:#D97706;margin-top:4px;">⚠️ معيّن رقابياً على '+nOv+' فرع لكن نوعه ليس «رقابي»</div>';
+    h+='</div>';
+  });
+  return h;
+}
+function setOpenDet(el){window._detFromSettings=true;openDet(el.getAttribute('data-id'));go('pg-emp-det');}
+async function setSupType(el){
+  var id=el.getAttribute('data-id'),v=el.value;el.disabled=true;
+  await fbUp('employees',id,{supType:v});
+  var e=emps.find(function(x){return x.id===id;});if(e)e.supType=v;
+  renderSettings();
+}
+
+// ── الموظفون (المكان الوحيد لإدارتهم) ──
+function _setSubsHtml(){
+  var f=window._setSubFilter||'';
+  var q=(window._setSubSearch||'').trim();
+  var h='<button onclick="openAddSub()" style="width:100%;padding:11px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px;">+ إضافة موظف</button>';
+  h+='<div style="display:flex;gap:6px;margin-bottom:12px;">';
+  h+='<select class="finp" style="margin:0;flex:1;" onchange="window._setSubFilter=this.value;renderSettings();"><option value="">كل المشرفين</option>'+
+    emps.map(function(e){return '<option value="'+e.id+'"'+(f===e.id?' selected':'')+'>'+e.name+'</option>';}).join('')+
+    '<option value="__none"'+(f==='__none'?' selected':'')+'>غير معيّن</option><option value="__leave"'+(f==='__leave'?' selected':'')+'>في إجازة</option></select>';
+  h+='<input class="finp" style="margin:0;flex:1;" placeholder="🔍 بحث بالاسم" value="'+esc(q)+'" onchange="window._setSubSearch=this.value;renderSettings();"/></div>';
+  var list=subs.filter(function(s){
+    if(f==='__none'&&s.supervisorId)return false;
+    if(f==='__leave'&&!isOnLeave(s))return false;
+    if(f&&f.indexOf('__')!==0&&s.supervisorId!==f)return false;
+    if(q&&(s.name||'').indexOf(q)===-1)return false;
+    return true;
+  });
+  h+='<div style="font-size:11px;color:#8E8E93;margin-bottom:8px;">'+list.length+' موظف</div>';
+  list.forEach(function(s){
+    var onLeave=isOnLeave(s),hc=certDaysLeft(s.healthCertExpiry),he=certDaysLeft(s.healthEduExpiry);
+    h+='<div style="background:#fff;border-radius:12px;border:1px solid '+(hc!==null&&hc<=30?'#FCA5A5':'#E5E5EA')+';padding:12px;margin-bottom:9px;">';
+    h+='<div style="font-size:14px;font-weight:700;">'+s.name+(onLeave?' <span class="leavebadge">🌴 إجازة</span>':'')+(s.isLabEmp?' <span style="font-size:10px;color:#8E8E93;">🧪 معمل</span>':'')+'</div>';
+    h+='<div style="font-size:11px;color:#636366;margin:3px 0 6px;">'+(s.role||'موظف')+' · '+(s.supervisorId?'المشرف: '+_empName(s.supervisorId):'<span style="color:#DC2626;">غير معيّن</span>')+(s.phone?' · '+s.phone:'')+'</div>';
+    if(s.healthCertExpiry||s.healthEduExpiry){
+      h+='<div style="font-size:10px;margin-bottom:6px;">'+
+        (s.healthCertExpiry?'<span style="color:'+(hc<=30?'#DC2626':'#636366')+';">🩺 الشهادة: '+s.healthCertExpiry+(hc<0?' (منتهية)':hc<=30?' ('+hc+' يوم)':'')+'</span> ':'')+
+        (s.healthEduExpiry?'<span style="color:'+(he<=30?'#DC2626':'#636366')+';"> · 🏥 التثقيف: '+s.healthEduExpiry+'</span>':'')+'</div>';
+    }
+    if(onLeave||s.leaveStart)h+='<div style="font-size:10px;color:#92400E;margin-bottom:6px;">'+leaveTxt(s)+'</div>';
+    h+='<div class="sbbtns" style="justify-content:flex-start;">'+
+      '<button class="sbbtn" onclick="editSub(\''+s.id+'\')" style="color:#065F46;background:#ECFDF5;">تعديل</button>'+
+      (s.leaveStart?'<button class="sbbtn" onclick="cancelLeave(\''+s.id+'\')" style="color:#065F46;background:#ECFDF5;">إنهاء الإجازة</button>':
+        '<button class="sbbtn" onclick="setLeave(\''+s.id+'\',\''+s.name+'\')" style="color:#92400E;background:#FEF3C7;">🌴 إجازة</button>')+
+      '<button class="sbbtn" onclick="moveSub(\''+s.id+'\',\''+s.name+'\')" style="color:#5046E5;background:#EEF0FF;">نقل</button>'+
+      '<button class="sbbtn" onclick="delSub(\''+s.id+'\')" style="color:#DC2626;background:#FEF2F2;">حذف</button>'+
+      '</div></div>';
+  });
+  return h;
+}
+
+// ── الفروع ──
+function _setBranchesHtml(){
+  var h='<button onclick="setAddBranch()" style="width:100%;padding:11px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px;">+ إضافة فرع</button>';
+  var hasQuality=emps.some(function(e){return supType(e)==='quality';});
+  var n=0;
+  emps.forEach(function(e){
+    var brs=(e.branches||[]).map(function(b,i){return{b:b,i:i};}).filter(function(x){return x.b&&x.b.name;});
+    if(!brs.length||supType(e)==='quality')return;
+    h+='<div class="sechd">'+e.name+' ('+brs.length+')</div>';
+    brs.forEach(function(x){
+      var b=x.b,i=x.i;n++;
+      var ovOpts='<option value="">— بدون —</option>'+emps.filter(function(o){return o.id!==e.id&&supType(o)!=='quality';}).map(function(o){
+        return '<option value="'+o.id+'"'+(b.oversightSupId===o.id?' selected':'')+'>'+o.name+(supType(o)==='branch_oversight'?'':' ⚠️')+'</option>';}).join('');
+      var offs=[];PERM_TYPES.forEach(function(t){if(!branchPerm(b,'primary',t.k))offs.push(t.n);});
+      var A=' data-eid="'+e.id+'" data-idx="'+i+'" ';
+      h+='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:13px;margin-bottom:10px;">';
+      h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+      h+='<div><div style="font-size:14px;font-weight:700;">🏪 '+b.name+'</div><div style="font-size:10px;color:#8E8E93;">'+(b.region?b.region+' · ':'')+(b.startDate?'يبدأ '+b.startDate:'بدون تاريخ بدء')+(b.isLabBranch?' · 🧪 معمل':'')+'</div></div>';
+      h+='<button'+A+'onclick="setBranchBtn(this,\'edit\')" style="padding:5px 10px;background:#EEF0FF;color:#5046E5;border:none;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;">تعديل</button></div>';
+      h+='<div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12px;">';
+      h+='<span style="color:#636366;">المشرف الأساسي</span><div style="display:flex;justify-content:space-between;align-items:center;"><b>'+e.name+'</b>'+
+        '<button'+A+'onclick="setBranchBtn(this,\'transfer\')" style="padding:4px 9px;background:#ECFDF5;color:#065F46;border:none;border-radius:6px;font-size:10px;font-weight:600;cursor:pointer;">نقل ↔</button></div>';
+      h+='<span style="color:#636366;">المشرف الرقابي</span><select class="finp"'+A+'onchange="setBranchField(this,\'oversightSupId\',this.value)" style="margin:0;padding:6px 8px;font-size:12px;">'+ovOpts+'</select>';
+      if(b.oversightSupId)h+='<span style="color:#636366;">هدف الرقابي/أسبوع</span><div style="display:flex;gap:6px;align-items:center;">'+
+        '☀️<input type="number" min="0" class="finp"'+A+'value="'+(b.ovTargetMorning||0)+'" onchange="setBranchField(this,\'ovTargetMorning\',Math.max(0,parseInt(this.value)||0))" style="margin:0;padding:5px;width:56px;text-align:center;"/>'+
+        '🌙<input type="number" min="0" class="finp"'+A+'value="'+(b.ovTargetEvening||0)+'" onchange="setBranchField(this,\'ovTargetEvening\',Math.max(0,parseInt(this.value)||0))" style="margin:0;padding:5px;width:56px;text-align:center;"/></div>';
+      h+='<span style="color:#636366;">مدير الجودة</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox"'+A+(qEnabled(b)?' checked':'')+' onchange="setBranchField(this,\'qualityEnabled\',this.checked)" style="width:18px;height:18px;accent-color:#5046E5;"/>'+
+        (qEnabled(b)?'يشرف عليه':'لا يشرف عليه')+(hasQuality?'':' <span style="font-size:10px;color:#D97706;">(لا يوجد مدير جودة)</span>')+'</label>';
+      h+='</div>';
+      h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:9px;border-top:1px solid #F2F2F7;">';
+      h+='<span style="font-size:10px;color:'+(offs.length?'#D97706':'#8E8E93')+';">'+(offs.length?'موقوف للأساسي: '+offs.join('، '):'كل الصلاحيات مفعّلة للأساسي')+'</span>';
+      h+='<button'+A+'onclick="openPermMatrix(this)" style="padding:6px 11px;background:#5046E5;color:#fff;border:none;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;">🔐 الصلاحيات</button></div>';
+      h+='</div>';
+    });
+  });
+  if(!n)h+='<div class="empty-st">لا توجد فروع</div>';
+  return h;
+}
+function setAddBranch(){
+  var opts=emps.filter(function(e){return supType(e)!=='quality';}).map(function(e){return '<option value="'+e.id+'">'+e.name+'</option>';}).join('');
+  showM('<div class="shtitle">إضافة فرع</div><label class="flbl">المشرف الأساسي للفرع</label><select class="finp" id="nb-sup">'+opts+'</select>'+
+    '<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" onclick="openVisitSettings(document.getElementById(\'nb-sup\').value)">متابعة</button></div>');
+}
+function setBranchBtn(el,action){
+  var eid=el.getAttribute('data-eid'),idx=parseInt(el.getAttribute('data-idx'));
+  if(action==='edit')editBranchByIdx(eid,idx);
+  else if(action==='transfer')transferBranch(eid,idx);
+}
+async function _saveBranchPatch(eid,idx,patch){
+  var emp=emps.find(function(e){return e.id===eid;});if(!emp)return;
+  var brs=[].concat(emp.branches||[]);if(!brs[idx])return;
+  brs[idx]=Object.assign({},brs[idx],patch);
+  if(!brs[idx].branchId)brs[idx].branchId=genBranchId();
+  await fbUp('employees',eid,{branches:brs});
+  emp.branches=brs;
+}
+async function setBranchField(el,field,value){
+  el.disabled=true;
+  var p={};p[field]=value;
+  await _saveBranchPatch(el.getAttribute('data-eid'),parseInt(el.getAttribute('data-idx')),p);
+  renderSettings();
+}
+function openPermMatrix(el){
+  var eid=el.getAttribute('data-eid'),idx=parseInt(el.getAttribute('data-idx'));
+  var emp=emps.find(function(e){return e.id===eid;});var b=emp&&(emp.branches||[])[idx];if(!b)return;
+  window._permEid=eid;window._permIdx=idx;
+  var h='<div class="shtitle">🔐 صلاحيات '+b.name+'</div>';
+  h+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:10px;">الأساسي: '+emp.name+(b.oversightSupId?' · الرقابي: '+_empName(b.oversightSupId):'')+(qEnabled(b)?' · مدير الجودة مفعّل':'')+'</div>';
+  h+='<table style="width:100%;border-collapse:collapse;font-size:12px;"><tr><th style="text-align:right;padding:6px;"></th>';
+  PERM_ROLES.forEach(function(r){h+='<th style="padding:6px;font-size:11px;">'+r.n+'</th>';});
+  h+='</tr>';
+  PERM_TYPES.forEach(function(t){
+    h+='<tr style="border-top:1px solid #F2F2F7;"><td style="padding:8px 6px;font-weight:600;">'+t.n+'</td>';
+    PERM_ROLES.forEach(function(r){
+      var allowed=!r.only||r.only.indexOf(t.k)!==-1;
+      var inactive=(r.k==='oversight'&&!b.oversightSupId)||(r.k==='quality'&&!qEnabled(b));
+      h+='<td style="text-align:center;">'+(allowed?'<input type="checkbox" class="perm-cb" data-role="'+r.k+'" data-type="'+t.k+'"'+(branchPerm(b,r.k,t.k)?' checked':'')+(inactive?' style="opacity:.4;width:18px;height:18px;"':' style="width:18px;height:18px;accent-color:#5046E5;"')+'/>':'<span style="color:#C7C7CC;">—</span>')+'</td>';
+    });
+    h+='</tr>';
+  });
+  h+='</table>';
+  h+='<div style="font-size:10px;color:#8E8E93;margin-top:8px;line-height:1.6;">• إيقاف صلاحية عن الأساسي يُخرج الفرع من ذلك البند في تقييمه الشهري.<br>• الرقابي: زيارات فقط بدون تقييمات.<br>• عمود الباهت غير فعّال حتى تعيّن رقابياً أو تفعّل مدير الجودة للفرع.</div>';
+  h+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" id="fok" onclick="savePermMatrix()">حفظ</button></div>';
+  showM(h);
+}
+async function savePermMatrix(){
+  var perms={};
+  document.querySelectorAll('.perm-cb').forEach(function(cb){
+    var r=cb.getAttribute('data-role'),t=cb.getAttribute('data-type');
+    (perms[r]=perms[r]||{})[t]=cb.checked;
+  });
+  var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري...';}
+  await _saveBranchPatch(window._permEid,window._permIdx,{perms:perms});
+  closeM();
+}
+
+// ══════════ منشئ النماذج (التقارير) ══════════
+// النماذج المدمجة تبدأ بمحتوى البرنامج الحالي كما هو؛ أي تعديل يُحفظ في formDefs ويطغى على الأصل (ويمكن استعادته).
+function _beDefault(){return BRANCH_EVAL_ITEMS.map(function(c){return{sec:c.cat,items:c.items};});}
+var FORM_REGISTRY=[
+  {key:'emp_eval',     name:'تقييم الموظف — المشرف',      icon:'⭐',target:'employee',scale:'5',    role:'primary',def:function(){return FORM_BRANCH;}},
+  {key:'q_emp_eval',   name:'تقييم الموظف — مدير الجودة', icon:'🔍',target:'employee',scale:'5',    role:'quality',perMonth:1,def:function(){return FORM_BRANCH;}},
+  {key:'branch_eval',  name:'تقييم الفرع — المشرف',        icon:'🏪',target:'branch',  scale:'yesno',role:'primary',def:_beDefault},
+  {key:'q_branch_eval',name:'تقييم الفرع — مدير الجودة',   icon:'🔍',target:'branch',  scale:'yesno',role:'quality',perMonth:1,def:_beDefault},
+  {key:'housing',      name:'تقييم السكن',                  icon:'🏠',target:'branch',  scale:'yesno',role:'primary',def:function(){return[{sec:'',items:HOUSING_FORM}];}},
+  {key:'warehouse',    name:'تقرير المستودع',               icon:'📦',target:'none',    scale:'yesno',role:'primary',def:function(){return BFORM_WAREHOUSE;}},
+  {key:'lab_facility', name:'تقرير المعمل',                 icon:'🧪',target:'none',    scale:'yesno',role:'primary',def:function(){return BFORM_LAB;}}
+];
+var FORM_TARGETS={employee:'موظف',branch:'فرع',none:'عام (بدون موظف أو فرع)'};
+var FORM_SCALES={'5':'من 1 إلى 5','yesno':'نعم / لا'};
+var FORM_ROLES={primary:'المشرف',quality:'مدير الجودة',all:'الجميع'};
+window._formDefs=window._formDefs||{};
+function _regEntry(key){return FORM_REGISTRY.find(function(r){return r.key===key;});}
+function formDef(key){
+  var r=_regEntry(key),o=window._formDefs[key]||null;
+  if(r){var d=Object.assign({},r,{builtin:true});if(o){['name','icon','perMonth'].forEach(function(k){if(o[k]!==undefined&&o[k]!=='')d[k]=o[k];});d.overridden=!!(o.sections&&o.sections.length);}return d;}
+  return o?Object.assign({key:key,builtin:false},o):null;
+}
+function formSections(key){
+  var o=window._formDefs[key],r=_regEntry(key);
+  var src=(o&&Array.isArray(o.sections)&&o.sections.length)?o.sections:(r?r.def():[]);
+  return src.map(function(s){return{sec:s.sec||'',items:(s.items||[]).slice()};});
+}
+function formItems(key){var a=[];formSections(key).forEach(function(s){a=a.concat(s.items);});return a;}
+function allFormKeys(){
+  var keys=FORM_REGISTRY.map(function(r){return r.key;});
+  Object.keys(window._formDefs||{}).forEach(function(k){if(k.indexOf('custom_')===0&&keys.indexOf(k)===-1)keys.push(k);});
+  return keys;
+}
+function isQualityUser(){return curRole==='supervisor'&&curUser&&supType(curUser)==='quality';}
+function qEnabled(b){return !!b&&b.qualityEnabled!==false;} // افتراضياً مدير الجودة على كل الفروع
+function customFormsFor(emp){
+  var isQ=supType(emp)==='quality';
+  return allFormKeys().filter(function(k){
+    if(k.indexOf('custom_')!==0)return false;
+    var d=formDef(k);if(!d||d.active===false)return false;
+    return d.role==='all'||(d.role==='quality')===isQ;
+  });
+}
+
+// ── واجهة المنشئ في الإعدادات ──
+function _setReportsHtml(){
+  var h='<button onclick="openFormEditor(\'\')" style="width:100%;padding:11px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px;">+ نموذج / تقرير جديد</button>';
+  h+='<div style="font-size:11px;color:#8E8E93;margin-bottom:10px;line-height:1.6;">النماذج الحالية مأخوذة من البرنامج كما هي. تعديل البنود يسري على التقييمات الجديدة فقط، والتقييمات السابقة تبقى ببنودها.</div>';
+  [['النماذج الأساسية',false],['نماذج مضافة',true]].forEach(function(g){
+    var keys=allFormKeys().filter(function(k){return (k.indexOf('custom_')===0)===g[1];});
+    if(!keys.length)return;
+    h+='<div class="sechd">'+g[0]+'</div>';
+    keys.forEach(function(k){
+      var d=formDef(k),n=formItems(k).length;
+      h+='<div style="background:#fff;border-radius:12px;border:1px solid #E5E5EA;padding:12px;margin-bottom:8px;display:flex;align-items:center;gap:10px;'+(d.active===false?'opacity:.55;':'')+'">'+
+        '<span style="font-size:20px;">'+(d.icon||'📝')+'</span><div style="flex:1;"><div style="font-size:13px;font-weight:700;">'+d.name+'</div>'+
+        '<div style="font-size:10px;color:#8E8E93;">'+n+' بند · '+FORM_SCALES[d.scale]+' · '+FORM_TARGETS[d.target]+' · يعبّئه: '+FORM_ROLES[d.role]+
+        (d.perMonth?' · '+d.perMonth+'/شهر':'')+(d.overridden?' · <span style="color:#D97706;">معدّل</span>':'')+(d.active===false?' · موقوف':'')+'</div></div>'+
+        '<button data-key="'+k+'" onclick="openFormEditor(this.getAttribute(\'data-key\'))" style="padding:6px 11px;background:#EEF0FF;color:#5046E5;border:none;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;">تعديل</button></div>';
+    });
+  });
+  return h;
+}
+function _feSecBlock(sec,i){
+  return '<div class="fe-sec" style="background:#F9F9FB;border-radius:10px;padding:10px;margin-bottom:8px;">'+
+    '<div style="display:flex;gap:6px;margin-bottom:6px;"><input class="finp fe-title" style="margin:0;flex:1;" placeholder="عنوان القسم (اختياري)" value="'+esc(sec.sec||'')+'"/>'+
+    '<button onclick="this.closest(\'.fe-sec\').remove()" style="padding:0 10px;background:#FEF2F2;color:#DC2626;border:none;border-radius:8px;cursor:pointer;">✕</button></div>'+
+    '<textarea class="finp fe-items" rows="5" style="margin:0;resize:vertical;font-size:12px;line-height:1.7;" placeholder="بند في كل سطر">'+esc((sec.items||[]).join('\n'))+'</textarea></div>';
+}
+function openFormEditor(key){
+  var isNew=!key;
+  var d=isNew?{name:'',icon:'📝',target:'employee',scale:'5',role:'primary',perMonth:1,active:true,builtin:false}:formDef(key);
+  if(!d)return;
+  var secs=isNew?[{sec:'',items:[]}]:formSections(key);
+  window._feKey=key||('custom_'+Date.now());window._feBuiltin=!!d.builtin;
+  var sel=function(id,map,val,dis){return '<select class="finp" id="'+id+'"'+(dis?' disabled':'')+'>'+Object.keys(map).map(function(k){return '<option value="'+k+'"'+(k===val?' selected':'')+'>'+map[k]+'</option>';}).join('')+'</select>';};
+  var h='<div class="shtitle">'+(isNew?'نموذج جديد':'تعديل: '+d.name)+'</div>';
+  h+='<div style="display:grid;grid-template-columns:1fr 70px;gap:8px;"><div><label class="flbl">الاسم</label><input class="finp" id="fe-name" value="'+esc(d.name)+'"/></div><div><label class="flbl">رمز</label><input class="finp" id="fe-icon" value="'+esc(d.icon||'📝')+'" style="text-align:center;"/></div></div>';
+  if(d.builtin){
+    h+='<div style="font-size:11px;color:#636366;background:#F2F2F7;border-radius:9px;padding:8px 10px;margin-bottom:10px;">'+FORM_SCALES[d.scale]+' · '+FORM_TARGETS[d.target]+' · يعبّئه: '+FORM_ROLES[d.role]+'</div>';
+    if(d.role==='quality')h+='<label class="flbl">المطلوب شهرياً لكل '+(d.target==='branch'?'فرع':'موظف')+'</label><input class="finp" type="number" min="1" id="fe-per" value="'+(d.perMonth||1)+'"/>';
+  } else {
+    h+='<div class="fgrid"><div><label class="flbl">يُقيَّم فيه</label>'+sel('fe-target',FORM_TARGETS,d.target)+'</div><div><label class="flbl">طريقة التقييم</label>'+sel('fe-scale',FORM_SCALES,d.scale)+'</div></div>';
+    h+='<div class="fgrid"><div><label class="flbl">يعبّئه</label>'+sel('fe-role',FORM_ROLES,d.role)+'</div><div><label class="flbl">المطلوب شهرياً (لكل موظف/فرع)</label><input class="finp" type="number" min="1" id="fe-per" value="'+(d.perMonth||1)+'"/></div></div>';
+    h+='<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:10px;"><input type="checkbox" id="fe-active"'+(d.active!==false?' checked':'')+' style="width:18px;height:18px;accent-color:#5046E5;"/> مفعّل</label>';
+    h+='<div style="font-size:10px;color:#8E8E93;margin:-4px 0 10px;">نقاط النموذج في التقييم الشهري تُحدَّد من «⚙️ نقاط الأقسام» لكل مشرف.</div>';
+  }
+  h+='<div class="sechd">البنود</div><div id="fe-secs">'+secs.map(_feSecBlock).join('')+'</div>';
+  h+='<button onclick="document.getElementById(\'fe-secs\').insertAdjacentHTML(\'beforeend\',_feSecBlock({sec:\'\',items:[]}))" style="width:100%;padding:8px;background:#F2F2F7;border:none;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer;margin-bottom:6px;">+ قسم</button>';
+  if(d.builtin&&d.overridden)h+='<button onclick="resetFormDef()" style="width:100%;padding:8px;background:#FFFBEB;color:#92400E;border:none;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer;margin-bottom:6px;">↺ استعادة بنود البرنامج الأصلية</button>';
+  if(!d.builtin&&!isNew)h+='<button onclick="deleteFormDef()" style="width:100%;padding:8px;background:#FEF2F2;color:#DC2626;border:none;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer;margin-bottom:6px;">حذف النموذج</button>';
+  h+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" id="fok" onclick="saveFormDef()">حفظ</button></div>';
+  showM(h);
+}
+async function saveFormDef(){
+  var key=window._feKey,builtin=window._feBuiltin;
+  var name=(document.getElementById('fe-name').value||'').trim();if(!name){alert('الاسم مطلوب');return;}
+  var secs=[];
+  document.querySelectorAll('#fe-secs .fe-sec').forEach(function(el){
+    var items=(el.querySelector('.fe-items').value||'').split('\n').map(function(x){return x.trim();}).filter(Boolean);
+    if(items.length)secs.push({sec:(el.querySelector('.fe-title').value||'').trim(),items:items});
+  });
+  if(!secs.length){alert('أضف بنداً واحداً على الأقل');return;}
+  var data={name:name,icon:(document.getElementById('fe-icon').value||'📝').trim(),sections:secs};
+  var per=document.getElementById('fe-per');if(per)data.perMonth=Math.max(1,parseInt(per.value)||1);
+  if(!builtin){
+    data.target=document.getElementById('fe-target').value;data.scale=document.getElementById('fe-scale').value;
+    data.role=document.getElementById('fe-role').value;data.active=document.getElementById('fe-active').checked;
+  }
+  var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري...';}
+  await fbUp('formDefs',key,data);
+  window._formDefs[key]=Object.assign({},window._formDefs[key]||{},data);
+  closeM();
+}
+async function resetFormDef(){
+  if(!confirm('استعادة البنود الأصلية للنموذج؟'))return;
+  var key=window._feKey;await fbUp('formDefs',key,{sections:[]});
+  if(window._formDefs[key])window._formDefs[key].sections=[];
+  closeM();
+}
+async function deleteFormDef(){
+  if(!confirm('حذف النموذج؟ التعبئات السابقة تبقى محفوظة.'))return;
+  var key=window._feKey;await fbDel('formDefs',key);delete window._formDefs[key];closeM();
+}
+
+// ══════════ تعبئة النماذج المضافة (المشرف / مدير الجودة) ══════════
+function _formTargets(emp,d,year,month){
+  var isQ=supType(emp)==='quality';
+  if(d.target==='employee')return (isQ?qualitySubs():subs.filter(function(s){return s.supervisorId===emp.id&&!s.isLabEmp;})).map(function(s){return{id:s.id,name:s.name,sub:s};});
+  if(d.target==='branch'){
+    var first=new Date(year,month,1),last=new Date(year,month+1,0);
+    var brs=isQ?qualityBranches('branch_eval'):getBranchesForEmp(emp,first,last).filter(function(b){return !b.isLabBranch&&!b._historical;});
+    return brs.map(function(b){return{id:b.branchId||b.name,name:b.name};});
+  }
+  return [{id:'',name:d.name}];
+}
+function evalCustomForm(emp,key,year,month){
+  var d=formDef(key);if(!d)return{noData:true};
+  var mk=year+'-'+String(month+1).padStart(2,'0'),per=Math.max(1,parseInt(d.perMonth)||1);
+  var recs=(window._customEvals||[]).filter(function(e){return e.formId===key&&e.supervisorId===emp.id&&(e.date||'').indexOf(mk)===0;});
+  var tg=_formTargets(emp,d,year,month);if(!tg.length)return{noData:true};
+  var req=0,done=0,rows=[];
+  tg.forEach(function(t){
+    var n=recs.filter(function(e){return d.target==='employee'?e.subId===t.id:d.target==='branch'?e.branchId===t.id:true;}).length;
+    req+=per;done+=Math.min(n,per);rows.push({id:t.id,name:t.name,done:Math.min(n,per),required:per});
+  });
+  return{done:done,required:req,pct:req?Math.min(100,Math.round(done/req*100)):0,rows:rows,noData:false};
+}
+function renderFormsPage(body){
+  var emp=curUser,keys=customFormsFor(emp),n=new Date(),y=n.getFullYear(),m=n.getMonth();
+  if(!keys.length){body.innerHTML='<div class="empty-st"><div style="font-size:36px;">📝</div><div>لا توجد نماذج مطلوبة منك</div></div>';return;}
+  var h='';
+  keys.forEach(function(k){
+    var d=formDef(k),ev=evalCustomForm(emp,k,y,m);
+    h+='<div class="sechd">'+(d.icon||'📝')+' '+d.name+(ev.noData?'':' — '+ev.done+'/'+ev.required+' هذا الشهر')+'</div>';
+    (ev.rows||[]).forEach(function(r){
+      var t=_formTargets(emp,d,y,m).find(function(x){return x.id===r.id;})||{};
+      var hc=t.sub?certDaysLeft(t.sub.healthCertExpiry):null;
+      var ok=r.done>=r.required;
+      h+='<div style="background:#fff;border-radius:11px;border:1.5px solid '+(ok?'#34C759':'#E5E5EA')+';padding:11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;">'+
+        '<div style="flex:1;font-size:13px;font-weight:700;'+(hc!==null&&hc<=30?'color:#B91C1C;':'')+'">'+r.name+'<div style="font-size:10px;font-weight:600;color:'+(ok?'#16A34A':'#8E8E93')+';">'+r.done+'/'+r.required+(ok?' ✓':'')+'</div></div>'+
+        '<button data-key="'+k+'" data-tid="'+r.id+'" data-tname="'+r.name+'" onclick="openCustomForm(this)" style="padding:7px 13px;background:#5046E5;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">تعبئة</button></div>';
+    });
+  });
+  body.innerHTML=h;
+}
+function openCustomForm(el){
+  var key=el.getAttribute('data-key'),d=formDef(key);if(!d)return;
+  window._cfKey=key;window._cfTid=el.getAttribute('data-tid')||'';window._cfTname=el.getAttribute('data-tname')||'';
+  var h='<div class="shtitle">'+(d.icon||'📝')+' '+d.name+'</div><div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:10px;">'+window._cfTname+' · '+bizDate()+'</div>';
+  var i=0;
+  formSections(key).forEach(function(s){
+    h+='<div style="background:#F9F9FB;border-radius:10px;padding:10px;margin-bottom:9px;">'+(s.sec?'<div style="font-size:12px;font-weight:700;color:#5046E5;margin-bottom:6px;">'+esc(s.sec)+'</div>':'');
+    s.items.forEach(function(it){
+      h+='<div style="padding:6px 0;border-bottom:1px solid #F2F2F7;"><div style="font-size:12px;margin-bottom:5px;">'+esc(it)+'</div><div style="display:flex;gap:5px;">';
+      var opts=d.scale==='yesno'?[[1,'✓ نعم','#16A34A'],[0,'✗ لا','#DC2626']]:[[5,'5','#16A34A'],[4,'4','#65A30D'],[3,'3','#D97706'],[2,'2','#F97316'],[1,'1','#DC2626']];
+      opts.forEach(function(o){h+='<label style="flex:1;text-align:center;cursor:pointer;font-size:12px;font-weight:700;color:'+o[2]+';border:1.5px solid #E5E5EA;border-radius:7px;padding:5px 0;"><input type="radio" name="cf_'+i+'" value="'+o[0]+'" style="margin-left:3px;"/>'+o[1]+'</label>';});
+      h+='</div></div>';i++;
+    });
+    h+='</div>';
+  });
+  h+='<label class="flbl">ملاحظات</label><textarea class="finp" id="cf-notes" rows="2" style="resize:none;height:55px;"></textarea>';
+  h+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" id="fok" onclick="saveCustomForm()">حفظ</button></div>';
+  showM(h);
+}
+async function saveCustomForm(){
+  var key=window._cfKey,d=formDef(key);if(!d)return;
+  var scores=[],i=0,missing=0,max=0,total=0;
+  formSections(key).forEach(function(s){s.items.forEach(function(it){
+    var c=document.querySelector('input[name=cf_'+i+']:checked');var v=c?parseInt(c.value):0;if(!c)missing++;
+    scores.push({label:it,cat:s.sec,val:v});total+=v;max+=d.scale==='yesno'?1:5;i++;
+  });});
+  if(missing&&!confirm(missing+' بند لم يُقيَّم (يُحتسب 0). متابعة؟'))return;
+  var data={formId:key,formName:d.name,supervisorId:curUser.id,supervisorName:curUser.name,date:bizDate(),savedAt:new Date().toISOString(),
+    scores:scores,total:total,max:max,pct:max?Math.round(total/max*100):0,notes:(document.getElementById('cf-notes').value||'').trim()};
+  if(d.target==='employee'){data.subId=window._cfTid;data.subName=window._cfTname;}
+  if(d.target==='branch'){data.branchId=window._cfTid;data.branchName=window._cfTname;}
+  var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري...';}
+  var res=await fbAdd('customEvals',data);data.id=res&&res.name?res.name.split('/').pop():'';
+  (window._customEvals=window._customEvals||[]).push(data);
+  closeM();
+  var body=document.getElementById('sup-mod-body');if(body)renderFormsPage(body);
+  alert('✓ تم الحفظ: '+data.total+'/'+data.max+' ('+data.pct+'%)');
+}
+
+// ══════════ مدير الجودة ══════════
+// الفروع التي يشرف عليها مدير الجودة (مفعّل لها + الصلاحية مفعّلة)
+function qualityBranches(perm){
+  return _allBranchEntries().filter(function(en){
+    var o=emps.find(function(e){return e.id===en.owner;});
+    return en.idx>=0&&o&&supType(o)!=='quality'&&qEnabled(en.b)&&!en.b.isLabBranch&&branchPerm(en.b,'quality',perm||'branch_eval');
+  }).map(function(en){return Object.assign({},en.b,{_primaryId:en.owner});});
+}
+// الموظفون الذين يقيّمهم: موظفو المشرفين الذين لديهم فرع واحد على الأقل مفعّل للجودة بصلاحية تقييم الموظفين
+function qualitySubs(){
+  var sups={};qualityBranches('emp_eval').forEach(function(b){sups[b._primaryId]=1;});
+  return subs.filter(function(s){return !s.isLabEmp&&sups[s.supervisorId];});
+}
+function evalQualityEmp(emp,year,month){
+  var mk=year+'-'+String(month+1).padStart(2,'0'),per=Math.max(1,parseInt(formDef('q_emp_eval').perMonth)||1);
+  var first=fmtDate(new Date(year,month,1)),last=fmtDate(new Date(year,month+1,0));
+  var req=0,done=0,rows=[];
+  qualitySubs().forEach(function(s){
+    var n=(window._empEvals||[]).filter(function(e){return e.subId===s.id&&e.evaluatorRole==='quality'&&e.supervisorId===emp.id&&(e.date||'').indexOf(mk)===0;}).length;
+    var onLeave=leaveOverlapsRange(s,first,last);
+    if(onLeave&&!n){rows.push({name:s.name,required:false,onLeave:true,done:0});return;}
+    req+=per;done+=Math.min(n,per);rows.push({name:s.name,required:true,onLeave:onLeave,done:Math.min(n,per)});
+  });
+  if(!req)return{noData:true,rows:rows};
+  return{done:done,required:req,pct:Math.min(100,Math.round(done/req*100)),rows:rows,noData:false};
+}
+function evalQualityBranch(emp,year,month){
+  var mk=year+'-'+String(month+1).padStart(2,'0'),last=fmtDate(new Date(year,month+1,0)),per=Math.max(1,parseInt(formDef('q_branch_eval').perMonth)||1);
+  var req=0,done=0,rows=[];
+  qualityBranches('branch_eval').forEach(function(b){
+    if(b.startDate&&b.startDate>last)return;
+    var n=(window._branchEvals||[]).filter(function(e){return e.supervisorId===emp.id&&e.formType==='quality_branch'&&_evalMatchesBranch(e,Object.assign({},b,{_idx:-1}))&&(e.date||'').indexOf(mk)===0;}).length;
+    req+=per;done+=Math.min(n,per);rows.push({name:b.name,done:Math.min(n,per),required:per});
+  });
+  if(!req)return{noData:true,rows:rows};
+  return{done:done,required:req,pct:Math.min(100,Math.round(done/req*100)),rows:rows,noData:false};
+}
+function renderQEmpPage(body){
+  var n=new Date(),ev=evalQualityEmp(curUser,n.getFullYear(),n.getMonth());
+  var list=qualitySubs(),per=Math.max(1,parseInt(formDef('q_emp_eval').perMonth)||1),mk=bizDate().slice(0,7);
+  var h='<div style="background:#F5F5FF;border-radius:12px;padding:12px;margin-bottom:12px;font-size:13px;font-weight:700;color:#3730A3;">🔍 تقييمات الجودة هذا الشهر: '+(ev.noData?0:ev.done)+'/'+(ev.noData?0:ev.required)+'</div>';
+  if(!list.length)return body.innerHTML=h+'<div class="empty-st">لا يوجد موظفون — فعّل مدير الجودة على الفروع من الإعدادات</div>';
+  var bySup={};list.forEach(function(s){(bySup[s.supervisorId]=bySup[s.supervisorId]||[]).push(s);});
+  Object.keys(bySup).forEach(function(sid){
+    h+='<div class="sechd">موظفو '+_empName(sid)+'</div>';
+    bySup[sid].forEach(function(s){
+      var done=(window._empEvals||[]).filter(function(e){return e.subId===s.id&&e.evaluatorRole==='quality'&&e.supervisorId===curUser.id&&(e.date||'').indexOf(mk)===0;}).length;
+      var onLeave=isOnLeave(s),hc=certDaysLeft(s.healthCertExpiry),warn=hc!==null&&hc<=30,ok=done>=per;
+      h+='<div style="background:#fff;border-radius:11px;border:1.5px solid '+(ok?'#34C759':'#E5E5EA')+';padding:11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;'+(onLeave?'opacity:.6;':'')+'">'+
+        '<div style="flex:1;"><div style="font-size:13px;font-weight:700;'+(warn?'background:#FEE2E2;color:#B91C1C;border-radius:6px;padding:2px 7px;display:inline-block;':'')+'">'+s.name+(onLeave?' <span class="leavebadge">🌴 إجازة</span>':'')+'</div>'+
+        (warn?'<div style="font-size:10px;color:#DC2626;font-weight:600;">🩺 '+(hc<0?'الشهادة الصحية منتهية':'الشهادة الصحية تنتهي خلال '+hc+' يوم')+'</div>':'')+
+        '<div style="font-size:10px;color:'+(ok?'#16A34A':'#8E8E93')+';font-weight:600;">'+done+'/'+per+(ok?' ✓':'')+'</div></div>'+
+        '<button onclick="openEvalForm(\''+s.id+'\')" style="padding:7px 13px;background:#5046E5;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">تقييم</button></div>';
+    });
+  });
+  body.innerHTML=h;
+}
+function renderQBranchPage(body){
+  var n=new Date(),ev=evalQualityBranch(curUser,n.getFullYear(),n.getMonth()),mk=bizDate().slice(0,7);
+  var per=Math.max(1,parseInt(formDef('q_branch_eval').perMonth)||1);
+  var h='<div style="background:#F5F5FF;border-radius:12px;padding:12px;margin-bottom:12px;font-size:13px;font-weight:700;color:#3730A3;">🔍 تقييمات الفروع هذا الشهر: '+(ev.noData?0:ev.done)+'/'+(ev.noData?0:ev.required)+'</div>';
+  var brs=qualityBranches('branch_eval');
+  if(!brs.length)return body.innerHTML=h+'<div class="empty-st">لا توجد فروع — فعّل مدير الجودة على الفروع من الإعدادات</div>';
+  brs.forEach(function(b){
+    var done=(window._branchEvals||[]).filter(function(e){return e.supervisorId===curUser.id&&e.formType==='quality_branch'&&_evalMatchesBranch(e,Object.assign({},b,{_idx:-1}))&&(e.date||'').indexOf(mk)===0;}).length;
+    var ok=done>=per;
+    h+='<div style="background:#fff;border-radius:11px;border:1.5px solid '+(ok?'#34C759':'#E5E5EA')+';padding:11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;">'+
+      '<div style="flex:1;"><div style="font-size:13px;font-weight:700;">🏪 '+b.name+'</div><div style="font-size:10px;color:#8E8E93;">المشرف: '+_empName(b._primaryId)+' · <span style="color:'+(ok?'#16A34A':'#8E8E93')+';font-weight:600;">'+done+'/'+per+(ok?' ✓':'')+'</span></div></div>'+
+      '<button data-bid="'+(b.branchId||'')+'" data-bname="'+b.name+'" onclick="openBranchEvalForm(-1,this.getAttribute(\'data-bid\'),this.getAttribute(\'data-bname\'))" style="padding:7px 13px;background:#5046E5;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">تقييم</button></div>';
+  });
+  body.innerHTML=h;
+}
+function renderQualityHome(body,emp){
+  var cards=[['q_emp','🔍','تقييم الموظفين'],['q_branch','🏪','تقييم الفروع']];
+  if(customFormsFor(emp).length)cards.push(['forms','📝','النماذج']);
+  cards.push(['monthly_review','📊','التقييم الشهري'],['licenses','📋','تراخيص الفروع']);
+  var h='<div class="greet"><div class="gname">مرحباً، '+emp.name+'</div><div class="gsub">مدير الجودة · '+qualityBranches('branch_eval').length+' فرع · '+qualitySubs().length+' موظف</div></div><div class="mgrid">';
+  cards.forEach(function(c){h+='<div class="mcard" onclick="supModById(\''+c[0]+'\')"><div class="mico">'+c[1]+'</div><div class="mname">'+c[2]+'</div></div>';});
+  body.innerHTML=h+'</div>';
+}
+var EXTRA_MOD_NAMES={q_emp:['تقييم الموظفين — الجودة','🔍'],q_branch:['تقييم الفروع — الجودة','🏪'],forms:['النماذج','📝']};
+// أقسام النقاط حسب نوع المشرف + النماذج المضافة
+function pointSections(emp){
+  var base=supType(emp)==='quality'?[
+    {id:'q_emp_eval',label:'تقييم الموظفين (جودة)',icon:'🔍'},
+    {id:'q_branch_eval',label:'تقييم الفروع (جودة)',icon:'🏪'}
+  ]:[
+    {id:'visits',label:'الزيارات الأسبوعية',icon:'🗺️'},{id:'daily',label:'التقارير اليومية',icon:'📋'},
+    {id:'branch_rate',label:'تقييمات الفروع/المعمل',icon:'🏪'},{id:'emp_rating',label:'تقييمات الموظفين',icon:'⭐'},
+    {id:'warehouse',label:'تقرير المستودع',icon:'📦'},{id:'housing',label:'تقارير السكن',icon:'🏠'},
+    {id:'tasks',label:'المهام (خصم)',icon:'✅'},{id:'whatsapp',label:'الواتساب (خصم)',icon:'💬'},{id:'issues',label:'مشاكل الموظفين (خصم)',icon:'⚠️'}
+  ];
+  customFormsFor(emp).forEach(function(k){var d=formDef(k);base.push({id:'form_'+k,label:d.name,icon:d.icon||'📝'});});
+  return base;
+}
+function _extraSections(emp,year,month){
+  var points=emp.points||{},out=[];
+  function push(key,icon,label,r){
+    var p=parseInt(points[key])||0;if(p<=0||!r||r.noData)return;
+    out.push({icon:icon,label:label,pts:p,pct:r.pct,earned:Math.round(p*r.pct/100*10)/10,deduction:0,detail:r.done+'/'+r.required});
+  }
+  if(supType(emp)==='quality'){
+    push('q_emp_eval','🔍','تقييم الموظفين (جودة)',evalQualityEmp(emp,year,month));
+    push('q_branch_eval','🏪','تقييم الفروع (جودة)',evalQualityBranch(emp,year,month));
+  }
+  customFormsFor(emp).forEach(function(k){var d=formDef(k);push('form_'+k,d.icon||'📝',d.name,evalCustomForm(emp,k,year,month));});
+  return out;
+}
+
 // ══ تراخيص الفروع ══
 var LICENSE_FIELDS=[
   {key:'commercial', label:'السجل التجاري'},
@@ -8667,7 +9306,7 @@ async function initSupLicenses(body){
   var docs=await fbGet('branchLicenses');
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
   var h='';
-  (curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic;}).forEach(function(b){
+  (curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses');}).forEach(function(b){
     h+=buildLicenseCard(b,licMap[b.branchId||b.name]||{},curUser.name);
   });
   body.innerHTML=h||'<div class="empty-st"><div style="font-size:36px;">📋</div><div>لا توجد فروع</div></div>';
@@ -8758,6 +9397,7 @@ async function saveLicense(){
   closeM();
   var b1=document.getElementById('licenses-body');if(b1)initLicensesAdmin();
   var b2=document.getElementById('sup-mod-body');if(b2&&curUser)initSupLicenses(b2);
+  loadLicenseBadge();
   alert('✓ تم الحفظ');
 }
 
