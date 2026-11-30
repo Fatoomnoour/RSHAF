@@ -376,7 +376,7 @@ var MODS=[
   {id:'whatsapp',    n:'التفاعل مع الواتس',   i:'💬', pts:true},
   {id:'issues',      n:'مشاكل الموظفين',      i:'⚠️', pts:true},
   {id:'sales_target',n:'هدف المبيعات',         i:'🎯', pts:false},
-  {id:'bonus',       n:'البونص',                i:'🎁', pts:false,always:true},
+  {id:'bonus',       n:'البونص',                i:'🎁', pts:false},
   {id:'monthly_review',n:'التقييم الشهري',    i:'📊', pts:false},
   {id:'pdf_records',   n:'السجلات المحفوظة',  i:'📄', pts:false,always:true},
   {id:'licenses',      n:'تراخيص الفروع',       i:'📋', pts:false,always:true},
@@ -756,7 +756,10 @@ function togM(id){var cp={};MODS.forEach(function(m){var x=document.getElementBy
 function gpFn(){document.getElementById('m-pin').value=Array.from({length:10},function(){return Math.floor(Math.random()*10);}).join('');}
 function empForm(e){
   var pts=e?e.points||{}:{};
-  var h='<div class="shtitle">'+(e?'تعديل '+e.name:'إضافة موظف')+'</div>';
+  var h='<div class="shtitle">'+(e?'تعديل '+e.name:'إضافة مشرف')+'</div>';
+  var st=supType(e);
+  h+='<label class="flbl">نوع الإشراف</label><select class="finp" id="m-suptype" onchange="document.getElementById(\'m-supmods\').style.display=this.value===\'quality\'?\'none\':\'block\';document.getElementById(\'m-qnote\').style.display=this.value===\'quality\'?\'block\':\'none\';">'+
+    Object.keys(SUP_TYPES).map(function(k){return '<option value="'+k+'"'+(k===st?' selected':'')+'>'+SUP_TYPES[k]+'</option>';}).join('')+'</select>';
   h+='<label class="flbl">الاسم</label><input class="finp" id="m-name" value="'+(e?e.name||'':'')+'" placeholder="مثال: خالد العتيبي"/>';
   h+='<label class="flbl">الدور</label><input class="finp" id="m-role" value="'+(e?e.role||'':'')+'" placeholder="مثال: مشرف فرع"/>';
   h+='<label class="flbl">الجوال</label><input class="finp" id="m-phone" type="tel" value="'+(e?e.phone||'':'')+'" placeholder="05xxxxxxxx"/>';
@@ -765,14 +768,16 @@ function empForm(e){
   h+='<label class="flbl" style="margin-top:11px;">كلمة السر</label>';
   h+='<input class="finp" id="m-pin" type="text" maxlength="10" inputmode="numeric" value="'+(e?e.pin||'':'')+'" placeholder="0000000000" style="font-family:monospace;letter-spacing:3px;font-size:15px;text-align:center;"/>';
   h+='<button onclick="gpFn()" style="display:block;margin-bottom:11px;padding:5px 12px;background:#F2F2F7;border:none;border-radius:7px;font-size:11px;color:#5046E5;cursor:pointer;">🔀 توليد عشوائي</button>';
+  h+='<div id="m-qnote" style="display:'+(st==='quality'?'block':'none')+';padding:9px 11px;background:#F5F5FF;border-radius:9px;margin-bottom:11px;font-size:11px;color:#3730A3;line-height:1.7;">🔍 مدير الجودة له صفحته الخاصة: تقييم الموظفين وتقييم الفروع والتقييم الشهري. نقاطه تحددها من التقييم الشهري ← «⚙️ نقاط الأقسام».</div>';
+  h+='<div id="m-supmods" style="display:'+(st==='quality'?'none':'block')+';">';
   h+='<div class="sechd">الأقسام</div><div class="mtgrid" id="mt-grid">'+buildMT()+'</div>';
-  h+='<div style="padding:7px 11px;background:#ECFDF5;border-radius:9px;margin-bottom:11px;font-size:11px;color:#065F46;">🎁 البونص مفعّل دائماً</div>';
   h+='<div class="sechd">النقاط</div><div id="pt-grid">'+buildPT(pts)+'</div>';
+  h+='</div>';
   h+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" id="fok" onclick="saveEmp()">'+(e?'حفظ':'إضافة')+'</button></div>';
   showM(h);
 }
 function openAddEmp(){editEmpId=null;selM={};empForm(null);}
-function openEditEmp(){editEmpId=curEmp;var e=emps.find(function(x){return x.id===curEmp;});if(!e)return;selM={};(e.modules||[]).forEach(function(m){selM[m]=true;});empForm(e);}
+function openEditEmp(){editEmpId=curEmp;var e=emps.find(function(x){return x.id===curEmp;});if(!e)return;selM={};(e.modules||[]).forEach(function(m){selM[m]=true;});if(!e.bonusSet)selM.bonus=true;empForm(e);}
 async function saveEmp(){
   var name=(document.getElementById('m-name').value||'').trim();
   var role=(document.getElementById('m-role').value||'').trim();
@@ -785,7 +790,12 @@ async function saveEmp(){
   var mods=Object.keys(selM).filter(function(k){return selM[k];});
   var pts={};mods.forEach(function(m){var x=document.getElementById('pt-'+m);if(x)pts[m]=parseInt(x.value)||0;});
   document.getElementById('fok').disabled=true;
-  var data={name:name,role:role,phone:phone,healthEduExpiry:hedu,healthCertExpiry:hcert,pin:pin,modules:mods,points:pts};
+  var stEl=document.getElementById('m-suptype');
+  if(pin&&emps.some(function(x){return x.pin===pin&&x.id!==editEmpId;})){alert('كلمة السر مستخدمة لمشرف آخر');document.getElementById('fok').disabled=false;return;}
+  var prev=editEmpId?(emps.find(function(x){return x.id===editEmpId;})||{}):{};
+  var data={name:name,role:role,phone:phone,healthEduExpiry:hedu,healthCertExpiry:hcert,pin:pin,modules:mods,
+    points:Object.assign({},prev.points||{},pts), // لا تُحذف نقاط «نقاط الأقسام» (الجودة والنماذج)
+    supType:stEl?stEl.value:supType(prev),bonusSet:true};
   if(editEmpId){
     await fbUp('employees',editEmpId,data);
     var i=emps.findIndex(function(x){return x.id===editEmpId;});
@@ -921,7 +931,7 @@ function renderSupHome(){
   var mySubs=subs.filter(function(s){return s.supervisorId===emp.id;});
   var onLeaveCnt=mySubs.filter(function(s){return isOnLeave(s);}).length;
   var mods=emp.modules||[];
-  var showMods=MODS.filter(function(m){return m.always||mods.indexOf(m.id)!==-1;});
+  var showMods=MODS.filter(function(m){return m.always||mods.indexOf(m.id)!==-1||(m.id==='bonus'&&!emp.bonusSet);});
   var extraIds=['visits','daily','tasks','monthly_review','sales_target'];
   extraIds.forEach(function(eid){if(!showMods.find(function(m){return m.id===eid;})){var m=MODS.find(function(x){return x.id===eid;});if(m)showMods.unshift(m);}});
   var h='<div class="greet"><div class="gname">مرحباً، '+emp.name+'</div>'+
@@ -964,29 +974,45 @@ function handleAdminBranchClick(el){
   var b=branches[idx];
   window._vBrId=bid;
   // التاريخ الافتراضي: اليوم إن كان ضمن الأسبوع المختار، وإلا سبت ذلك الأسبوع
-  var wk=window._adminVisitWeek||getWeekKey(),t=bizDate(),f=_ymd(wk);f.setDate(f.getDate()+6);
-  var def=(t>=wk&&t<=_fmt(f))?t:wk;
-  if(b)openVisitModal(empId,idx,b.name,bid,def);
+  if(b)openVisitModal(empId,idx,b.name,bid,_defaultVisitDate(periodFromKey(window._adminVisitPeriod||periodOf(bizDate()).key)));
 }
-// ── أسابيع زيارات المشرف (الأدمن): تنقّل بين الأسابيع وتعديل الزيارات والإعفاءات
-function adminWeekSelector(week,curWk){
-  var opts='',d=_ymd(curWk);
-  for(var i=0;i<12;i++){
-    var k=_fmt(d),f=new Date(d);f.setDate(d.getDate()+6);
-    opts+='<option value="'+k+'"'+(k===week?' selected':'')+'>'+(i===0?'هذا الأسبوع · ':'')+d.toLocaleDateString('ar',{day:'numeric',month:'short'})+' ← '+f.toLocaleDateString('ar',{day:'numeric',month:'short'})+'</option>';
-    d.setDate(d.getDate()-7);
+// ── كل شهر مستقل: الأسبوع (سبت→جمعة) يُقطع عند حدود الشهر، والهدف بنسبة أيام الجزء ──
+function periodOf(ds){
+  var d=_ymd(ds),sat=_satOf(d),fri=new Date(sat);fri.setDate(sat.getDate()+6);
+  var ms=new Date(d.getFullYear(),d.getMonth(),1),me=new Date(d.getFullYear(),d.getMonth()+1,0);
+  var st=sat<ms?ms:sat,en=fri>me?me:fri;
+  return{key:_fmt(st)+'_'+_fmt(en),start:st,end:en,wk:_fmt(sat),days:Math.round((en-st)/864e5)+1};
+}
+function periodFromKey(k){var x=String(k||'');return periodOf(/^\d{4}-\d{2}-\d{2}/.test(x)?x.slice(0,10):bizDate());}
+function prevPeriod(p){var d=new Date(p.start);d.setDate(d.getDate()-1);return periodOf(_fmt(d));}
+function nextPeriod(p){var d=new Date(p.end);d.setDate(d.getDate()+1);return periodOf(_fmt(d));}
+function periodLabel(p){
+  var o={day:'numeric',month:'short'};
+  return p.start.toLocaleDateString('ar',o)+' ← '+p.end.toLocaleDateString('ar',o)+(p.days<7?' ('+p.days+' أيام)':'');
+}
+function periodSelectorHtml(curKey,changeFn,shiftFn,selId){
+  var cur=periodOf(bizDate()),p=cur,opts='',found=false;
+  for(var i=0;i<14;i++){
+    if(p.key===curKey)found=true;
+    opts+='<option value="'+p.key+'"'+(p.key===curKey?' selected':'')+'>'+(i===0?'الحالي · ':'')+periodLabel(p)+'</option>';
+    p=prevPeriod(p);
   }
+  if(!found){var q=periodFromKey(curKey);opts+='<option value="'+q.key+'" selected>'+periodLabel(q)+'</option>';}
   var btn='padding:8px 12px;background:#F2F2F7;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer;';
   return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:12px;">'+
-    '<button onclick="shiftAdminVisitWeek(-7)" style="'+btn+'" title="الأسبوع السابق">→</button>'+
-    '<select class="finp" style="margin:0;flex:1;" onchange="changeAdminVisitWeek(this.value)">'+opts+'</select>'+
-    '<button onclick="shiftAdminVisitWeek(7)" style="'+btn+'" title="الأسبوع التالي"'+(week>=curWk?' disabled':'')+'>←</button></div>';
+    '<button onclick="'+shiftFn+'(-1)" style="'+btn+'" title="السابق">→</button>'+
+    '<select class="finp"'+(selId?' id="'+selId+'"':'')+' style="margin:0;flex:1;" onchange="'+changeFn+'(this.value)">'+opts+'</select>'+
+    '<button onclick="'+shiftFn+'(1)" style="'+btn+'" title="التالي"'+(curKey===cur.key?' disabled':'')+'>←</button></div>';
 }
-function changeAdminVisitWeek(wk){window._adminVisitWeek=wk;renderVisits();}
-function shiftAdminVisitWeek(days){
-  var cur=getWeekKey(),d=_ymd(window._adminVisitWeek||cur);d.setDate(d.getDate()+days);
-  var k=_fmt(d);if(k>cur)k=cur;changeAdminVisitWeek(k);
+function _shiftPeriodKey(curKey,dir){
+  var P=periodFromKey(curKey||periodOf(bizDate()).key),n=dir<0?prevPeriod(P):nextPeriod(P);
+  return n.start>periodOf(bizDate()).start?P.key:n.key;
 }
+function changeAdminVisitWeek(k){window._adminVisitPeriod=k;renderVisits();}
+function shiftAdminVisitWeek(dir){changeAdminVisitWeek(_shiftPeriodKey(window._adminVisitPeriod,dir));}
+function _supVisitsBody(){return curRole==='supervisor'?document.getElementById('sup-mod-body'):(document.getElementById('visits-body')||document.getElementById('sup-mod-body'));}
+function shiftSupWeek(dir){changeSupWeek(_shiftPeriodKey(window._supPeriodKey,dir));}
+function _defaultVisitDate(P){var t=bizDate();return (t>=_fmt(P.start)&&t<=_fmt(P.end))?t:_fmt(P.start);}
 function admEditVisitDay(el){
   var empId=el.getAttribute('data-empid'),idx=parseInt(el.getAttribute('data-bidx')),bid=el.getAttribute('data-bid')||'';
   var emp=emps.find(function(e){return e.id===empId;});
@@ -1073,11 +1099,12 @@ function renderVisits(){
   var emp=emps.find(function(e){return e.id===empId;});
   if(!emp){body.innerHTML='<div class="load-st">اختر موظفاً</div>';return;}
   var branches=(emp.branches||[]).filter(function(b){return b&&b.name;});
-  var curWk=getWeekKey();
-  var week=window._adminVisitWeek||curWk;
+  var curP=periodOf(bizDate());
+  var P=window._adminVisitPeriod?periodFromKey(window._adminVisitPeriod):curP;
+  var week=P.wk; // مفتاح السبت (للإعفاءات)
   window._adminCurrentWeek=week;
-  var wkSat=_ymd(week);
-  var wkFri=new Date(wkSat); wkFri.setDate(wkSat.getDate()+6);
+  var wkSat=new Date(P.start),wkFri=new Date(P.end);
+  var _pShare=Math.min(1,P.days/7);
   var weekVisits=visitsList.filter(function(v){
     if(v.empId!==empId)return false;
     var vd=new Date((v.date||'')+'T00:00:00');
@@ -1093,10 +1120,10 @@ function renderVisits(){
   var pct=weekTarget_calc?_vc.pct:0;
   var pctColor=pct>=100?'#34C759':pct>=50?'#FF9500':'#5046E5';
   window._supEmpId=emp.id;window._supWeekKey=week;
-  var h=adminWeekSelector(week,curWk)+'<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
+  var h=periodSelectorHtml(P.key,'changeAdminVisitWeek','shiftAdminVisitWeek')+'<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;">'+
-    '<div><div style="font-size:13px;font-weight:600;">'+(week===curWk?'هذا الأسبوع':'أسبوع سابق')+'</div>'+
-    '<div style="font-size:11px;color:#8E8E93;">'+getWeekLabelForKey(week)+'</div></div>'+
+    '<div><div style="font-size:13px;font-weight:600;">'+(P.key===curP.key?'هذا الأسبوع':'أسبوع سابق')+'</div>'+
+    '<div style="font-size:11px;color:#8E8E93;">'+periodLabel(P)+'</div></div>'+
     '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+effectiveDone+'/'+(weekTarget_calc||effectiveTarget)+'</div>'+
     '<div style="font-size:10px;color:#8E8E93;">'+(exemptCredit?done+' زيارة + '+exemptCredit+' إعفاء':'زيارة')+'</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;">'+
@@ -1115,7 +1142,7 @@ function renderVisits(){
     var brV=weekVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
     var mV=brV.filter(function(v){return v.time==='morning';}).length;
     var eV=brV.filter(function(v){return v.time==='evening';}).length;
-    var tM=b.targetMorning||0; var tE=b.targetEvening||0;
+    var tM=Math.round((b.targetMorning||0)*_pShare); var tE=Math.round((b.targetEvening||0)*_pShare); // هدف جزء الأسبوع داخل الشهر
     var counted=Math.min(mV,tM)+Math.min(eV,tE);
     var bTarget=tM+tE||1;
     var bPct=Math.min(100,Math.round(counted/bTarget*100));
@@ -1190,7 +1217,7 @@ document.addEventListener('click',function(e){
   if(wh){toggleAcc(wh.getAttribute('data-wid'));}
 });
 function changeSupWeek(wk){
-  var body=document.getElementById('visits-body')||document.getElementById('sup-mod-body');
+  var body=_supVisitsBody();
   if(body) renderSupVisitsPage(body,wk);
 }
 
@@ -1770,7 +1797,7 @@ function sendReportWhatsApp(){
 function initVisitsPage(){
   var sel=document.getElementById('visits-emp-sel');
   if(sel)sel.innerHTML=emps.map(function(e){return'<option value="'+e.id+'">'+e.name+'</option>';}).join('');
-  window._adminVisitWeek=getWeekKey();
+  window._adminVisitPeriod=null;
   Promise.all([loadExemptions(),fbGet('exemptRequests').then(function(r){window._exemptRequests=r||[];})]).then(function(){
     fbGet('visits2').then(function(r){visitsList=r;visitsLoaded=true;renderVisits();});
   });
@@ -1841,7 +1868,7 @@ function branchOwnerOn(entry,ds){
 // الفروع التي كانت عند المشرف في الفترة [from,to] مع الأيام التي كانت عنده فيها وبعد startDate
 // كل فرع يعود مع: _days (الأيام)، _share (الأيام/7)، _idx (ترتيبه الحالي عند المشرف أو -1)، _historical
 function getBranchesForEmp(emp, from, to){
-  var out=[];if(!emp)return out;
+  var out=[];if(!emp||!(from instanceof Date)||!(to instanceof Date)||isNaN(from)||isNaN(to))return out; // حماية من تاريخ غير صالح
   var s=new Date(from.getFullYear(),from.getMonth(),from.getDate()),e=_fmt(to);
   _allBranchEntries().forEach(function(en){
     var b=en.b,days=[];
@@ -1857,7 +1884,7 @@ function getBranchesForEmp(emp, from, to){
 
 // الفروع الرقابية للمشرف: زيارات فقط، بهدف أسبوعي خاص (ovTargetMorning/ovTargetEvening) يدخل في تقييم زياراته
 function getOversightBranches(emp,from,to){
-  var out=[];if(!emp)return out;
+  var out=[];if(!emp||!(from instanceof Date)||!(to instanceof Date)||isNaN(from)||isNaN(to))return out;
   var s=new Date(from.getFullYear(),from.getMonth(),from.getDate()),e=_fmt(to);
   _allBranchEntries().forEach(function(en){
     var b=en.b;
@@ -1878,7 +1905,7 @@ function ovBranchesSectionHtml(emp,wkSat,wkFri,isAdmin){
   ov.forEach(function(b){
     var bv=(visitsList||[]).filter(function(v){return v.empId===emp.id&&v.branchId===b.branchId&&v.date>=s&&v.date<=e;});
     var mV=bv.filter(function(v){return v.time==='morning';}).length,eV=bv.length-mV;
-    var tM=b.targetMorning,tE=b.targetEvening,c=Math.min(mV,tM)+Math.min(eV,tE),t=tM+tE;
+    var tM=Math.round(b.targetMorning*Math.min(1,b._share)),tE=Math.round(b.targetEvening*Math.min(1,b._share)),c=Math.min(mV,tM)+Math.min(eV,tE),t=tM+tE;
     var full=t>0&&c>=t;
     h+='<div style="background:'+(c>0?'#F5FFF7':'#FAFAFF')+';border-radius:12px;border:1.5px dashed '+(full?'#34C759':c>0?'#FF9500':'#A5B4FC')+';padding:12px;cursor:pointer;" data-bid="'+b.branchId+'" data-empid="'+emp.id+'" data-bname="'+b.name+'" onclick="'+(isAdmin?'handleAdminOvBranchClick(this)':'handleOvBranchClick(this)')+'">'+
       '<div style="font-size:12px;font-weight:600;margin-bottom:2px;">'+b.name+'</div>'+
@@ -1890,9 +1917,8 @@ function ovBranchesSectionHtml(emp,wkSat,wkFri,isAdmin){
 }
 function handleOvBranchClick(el){openSupVisitModal(-1,el.getAttribute('data-bid'));}
 function handleAdminOvBranchClick(el){
-  var wk=window._adminVisitWeek||getWeekKey(),t=bizDate(),f=_ymd(wk);f.setDate(f.getDate()+6);
   window._vBrId=el.getAttribute('data-bid');
-  openVisitModal(el.getAttribute('data-empid'),-1,el.getAttribute('data-bname'),el.getAttribute('data-bid'),(t>=wk&&t<=_fmt(f))?t:wk);
+  openVisitModal(el.getAttribute('data-empid'),-1,el.getAttribute('data-bname'),el.getAttribute('data-bid'),_defaultVisitDate(periodFromKey(window._adminVisitPeriod||periodOf(bizDate()).key)));
 }
 
 // حساب زيارات مشرف في فترة (أسبوع كامل أو جزء أسبوع داخل الشهر)
@@ -1907,19 +1933,23 @@ function calcVisitsRange(emp,from,to,weekKey){
   brs.forEach(function(b){
     var own={};b._days.forEach(function(d){own[d]=1;});
     var bv=vis.filter(function(v){return own[v.date]&&vMatchBranch(v,b.branchId||'',b._idx);});
-    var tM=Math.round((b.targetMorning||0)*Math.min(1,b._share)),tE=Math.round((b.targetEvening||0)*Math.min(1,b._share));
+    // الهدف بنسبة أيام الجزء على مستوى المجموع (لا يُقرَّب لكل دوام حتى لا تضيع النسبة مع الأهداف الصغيرة)
+    var tMf=b.targetMorning||0,tEf=b.targetEvening||0,sh=Math.min(1,b._share);
     var mV=bv.filter(function(v){return v.time==='morning';}).length,eV=bv.filter(function(v){return v.time==='evening';}).length;
-    var c=Math.min(mV,tM)+Math.min(eV,tE);
-    target+=tM+tE;counted+=c;dayBase+=(b.targetMorning||0)+(b.targetEvening||0);
-    rows.push({branch:b,tM:tM,tE:tE,mV:mV,eV:eV,counted:c});
+    var tb=(tMf+tEf)*sh;
+    var c=Math.min(Math.min(mV,tMf)+Math.min(eV,tEf),Math.ceil(tb-1e-9));
+    target+=tb;counted+=c;dayBase+=tMf+tEf;
+    rows.push({branch:b,tM:Math.round(tMf*sh),tE:Math.round(tEf*sh),mV:mV,eV:eV,counted:c,target:tb});
   });
+  target=Math.round(target+1e-9);
   if(!brs.length&&emp.weeklyVisits){
     var nd=Math.round((_ymd(e)-_ymd(s))/864e5)+1;
     target=Math.round(emp.weeklyVisits*Math.min(7,nd)/7);counted=Math.min(vis.length,target);dayBase=emp.weeklyVisits;
   }
   var exDays=(weekKey?xGetDays(emp.id,weekKey):[]).filter(function(d){return d>=s&&d<=e;});
-  // الإعفاء: الهدف الأسبوعي ÷ 6 أيام × أيام الإعفاء، ويُقرَّب لأعلى دائماً (6.2 → 7)
-  var credit=exDays.length?Math.ceil(dayBase*exDays.length/6-1e-9):0;
+  // الإعفاء: حق اليوم = هدف الفترة ÷ أيامها — الأسبوع الكامل ÷ 6 (يوم أوف)، وجزء الأسبوع داخل الشهر ÷ عدد أيامه — ويُقرَّب لأعلى دائماً
+  var nDays=Math.round((_ymd(e)-_ymd(s))/864e5)+1;
+  var credit=exDays.length&&target?Math.ceil(target*exDays.length/(nDays>=7?6:nDays)-1e-9):0;
   var eff=Math.min(target,counted+credit);
   return{branches:brs,rows:rows,target:target,counted:counted,exemptDays:exDays,exemptCredit:credit,effectiveDone:eff,
     pct:target>0?Math.min(100,Math.round(eff/target*100)):0};
@@ -1955,9 +1985,12 @@ function renderSupVisitsPage(body, selectedWeek){
   if(!body) body=document.getElementById('sup-mod-body')||document.getElementById('visits-body');
   if(!curUser)return;
   var emp=curUser;
-  var week=selectedWeek||getWeekKey();
-  window._supEmpId=emp.id;window._supWeekKey=week;
-  var wkSat=_ymd(week),wkFri=new Date(wkSat);wkFri.setDate(wkSat.getDate()+6);
+  var curP=periodOf(bizDate());
+  var P=selectedWeek?periodFromKey(selectedWeek):curP;
+  var week=P.wk;
+  window._supEmpId=emp.id;window._supWeekKey=week;window._supPeriodKey=P.key;
+  var wkSat=new Date(P.start),wkFri=new Date(P.end);
+  var _pShare=Math.min(1,P.days/7);
   // فقط الفروع التي بدأت قبل أو أثناء الأسبوع الحالي
   var branches=(emp.branches||[]).filter(function(b){
     if(!b||!b.name) return false;
@@ -1978,23 +2011,11 @@ function renderSupVisitsPage(body, selectedWeek){
   var effectiveDoneSup=_vc.effectiveDone;
   var pct=weekTarget_calc?_vc.pct:0;
   var pctColor=pct>=100?'#34C759':pct>=50?'#FF9500':'#5046E5';
-  // بناء قائمة الأسابيع الماضية (6 أسابيع)
-  // بناء قائمة الأسابيع
-  var weekOpts='';var tmpSat=new Date(wkSat);
-  for(var wi=0;wi<8;wi++){
-    var wkStr=tmpSat.getFullYear()+'-'+String(tmpSat.getMonth()+1).padStart(2,'0')+'-'+String(tmpSat.getDate()).padStart(2,'0');
-    var wkFriTmp=new Date(tmpSat);wkFriTmp.setDate(tmpSat.getDate()+6);
-    var lbl=tmpSat.toLocaleDateString('ar',{month:'short',day:'numeric'})+' ← '+wkFriTmp.toLocaleDateString('ar',{month:'short',day:'numeric'});
-    weekOpts+='<option value="'+wkStr+'"'+(wkStr===week?' selected':'')+'>'+lbl+'</option>';
-    tmpSat.setDate(tmpSat.getDate()-7);
-  }
-  // inject week selector into wrapper if exists
-  var selWrap=document.getElementById('visits-wk-sel-wrap');
-  if(selWrap){selWrap.innerHTML='<select id="sup-wk-sel" onchange="changeSupWeek(this.value)" style="width:100%;padding:9px;border:1.5px solid #E5E5EA;border-radius:9px;font-size:13px;font-family:inherit;background:#fff;">'+weekOpts+'</select>';}
-  var h='';
+  var selWrap=document.getElementById('visits-wk-sel-wrap');if(selWrap)selWrap.innerHTML='';
+  var h=periodSelectorHtml(P.key,'changeSupWeek','shiftSupWeek','sup-wk-sel');
   h+='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;">'+
-    '<div><div style="font-size:12px;font-weight:600;">'+( selectedWeek&&selectedWeek!==getWeekKey()?'الأسبوع المحدد':'هذا الأسبوع')+'</div><div style="font-size:11px;color:#8E8E93;">'+getWeekLabelForKey(week)+'</div></div>'+
+    '<div><div style="font-size:12px;font-weight:600;">'+(P.key===curP.key?'هذا الأسبوع':'الأسبوع المحدد')+'</div><div style="font-size:11px;color:#8E8E93;">'+periodLabel(P)+'</div></div>'+
     '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+effectiveDoneSup+'/'+effectiveTarget+'</div><div style="font-size:10px;color:#8E8E93;">'+(supExemptCredit?done+' زيارة + '+supExemptCredit+' إعفاء':'زيارة')+'</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+pctColor+';border-radius:4px;"></div></div></div>';
   h+='<div style="margin-top:8px;margin-bottom:12px;">'+((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="pending";})?'<div style="background:#FFFBEB;border-radius:7px;padding:6px 10px;font-size:11px;color:#92400E;">⏳ طلب قيد المراجعة</div>':((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="approved";})?'<div style="background:#ECFDF5;border-radius:7px;padding:6px 10px;font-size:11px;color:#065F46;font-weight:600;">✓ موافق على الإعفاء</div>':'<button onclick="openExemptRequestFn()" style="width:100%;padding:7px;background:#F9F9FB;color:#636366;border:1px dashed #C7C7CC;border-radius:7px;font-size:11px;cursor:pointer;">⚡ طلب إعفاء من زيارة</button>'))+'</div>';
@@ -2004,7 +2025,7 @@ function renderSupVisitsPage(body, selectedWeek){
     var brV=weekVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
     var mV=brV.filter(function(v){return v.time==='morning';}).length;
     var eV=brV.filter(function(v){return v.time==='evening';}).length;
-    var tM=b.targetMorning||0,tE=b.targetEvening||0;
+    var tM=Math.round((b.targetMorning||0)*_pShare),tE=Math.round((b.targetEvening||0)*_pShare); // هدف جزء الأسبوع داخل الشهر
     var counted=Math.min(mV,tM)+Math.min(eV,tE);
     var bTarget=tM+tE||1;
     var bPct=Math.min(100,Math.round(counted/bTarget*100));
@@ -2097,7 +2118,7 @@ async function delSupVisit(id){
   if(!confirm('حذف؟'))return;
   await fbDel('visits2',id);
   visitsList=visitsList.filter(function(x){return x.id!==id;});
-  var body=document.getElementById('visits-body')||document.getElementById('sup-mod-body');
+  var body=_supVisitsBody();
   var sel=document.getElementById('sup-wk-sel');
   var wk=sel?sel.value:null;
   if(body) renderSupVisitsPage(body,wk);
