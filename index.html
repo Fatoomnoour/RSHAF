@@ -358,7 +358,7 @@ var PASS='1108362599';
 // ── Branch ID Helpers ──
 function genBranchId(){return 'br_'+Date.now()+'_'+Math.random().toString(36).slice(2,6);}
 function vMatchBranch(v,brId,idx){if(brId&&v.branchId)return v.branchId===brId;return parseInt(v.branchIdx)===parseInt(idx);}
-function eBranchMatch(e,brId,idx){if(brId&&e.branchId)return e.branchId===brId;return e.branchIdx===idx;}
+function eBranchMatch(e,brId,idx){if(_validId(brId)&&_validId(e.branchId))return e.branchId===brId;return parseInt(e.branchIdx)===parseInt(idx);}
 
 
 var FB='https://firestore.googleapis.com/v1/projects/rshaf-system/databases/(default)/documents';
@@ -1097,8 +1097,8 @@ function renderVisits(){
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;">'+
     '<div><div style="font-size:13px;font-weight:600;">'+(week===curWk?'هذا الأسبوع':'أسبوع سابق')+'</div>'+
     '<div style="font-size:11px;color:#8E8E93;">'+getWeekLabelForKey(week)+'</div></div>'+
-    '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+done+'/'+(weekTarget_calc||effectiveTarget)+'</div>'+
-    '<div style="font-size:10px;color:#8E8E93;">زيارة</div></div></div>'+
+    '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+effectiveDone+'/'+(weekTarget_calc||effectiveTarget)+'</div>'+
+    '<div style="font-size:10px;color:#8E8E93;">'+(exemptCredit?done+' زيارة + '+exemptCredit+' إعفاء':'زيارة')+'</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;">'+
     '<div style="height:100%;width:'+pct+'%;background:'+pctColor+';border-radius:4px;"></div></div>'+
     '<div style="display:flex;justify-content:space-between;margin-top:5px;">'+
@@ -1218,7 +1218,8 @@ function _secDetailsHtml(sec,emp,year,month){
     if(de.late){
       h+='<div style="font-size:10px;color:#DC2626;padding:2px 0;">⚠️ تقارير متأخرة (بعد 4 فجراً — لا تُحتسب): <b>'+de.late+'</b></div>';
     }
-    h+='<div style="font-size:9px;color:#8E8E93;padding:2px 0;">المطلوب 6 تقارير أسبوعياً (يوم أوف واحد مرن)</div>';
+    h+='<div style="font-size:9px;color:#8E8E93;padding:2px 0;">المطلوب 6 تقارير أسبوعياً (يوم أوف واحد مرن)، والأسبوع المشترك بين شهرين يُقسم بالأيام</div>';
+    h+=dailyMissingHtml(de);
   } else if(sec.label==='تقييمات الموظفين'){
     var empEvalReq=emp.empEvalCount||1;
     (evalEmpRating(emp,year,month).rows||[]).forEach(function(r){
@@ -1233,15 +1234,10 @@ function _secDetailsHtml(sec,emp,year,month){
       h+='</div>';
     });
   } else if(sec.label==='تقييمات الفروع'){
-    var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.name.includes('معمل')&&((b.reqMorning||0)+(b.reqEvening||0)>0);});
-    var brEvals=(window._branchEvals||[]).filter(function(e){return e.supervisorId===emp.id&&e.formType!=='lab_facility'&&(e.date||'').startsWith(monthKey);});
-    branches.forEach(function(b){
-      var bid=b.branchId||b.name;
-      var done=brEvals.filter(function(e){return e.branchId===bid||e.branchName===b.name;}).length;
-      var needed=(b.reqMorning||0)+(b.reqEvening||0);
+    (evalBranchRating(emp,year,month).rows||[]).forEach(function(r){
       h+='<div style="display:flex;justify-content:space-between;font-size:10px;padding:2px 0;border-bottom:1px dotted #F2F2F7;">';
-      h+='<span style="color:#1C1C1E;">'+b.name+'</span>';
-      h+='<span style="font-weight:700;color:'+(done>=needed?'#16A34A':'#DC2626')+';">'+done+'/'+needed+'</span>';
+      h+='<span style="color:#1C1C1E;">'+r.name+(r.historical?' <span style="color:#8E8E93;">(منقول)</span>':'')+'</span>';
+      h+='<span style="font-weight:700;color:'+(r.done>=r.required?'#16A34A':'#DC2626')+';">'+r.count+'/'+r.required+'</span>';
       h+='</div>';
     });
   } else if(sec.label==='تقييم المعمل'){
@@ -1922,7 +1918,8 @@ function calcVisitsRange(emp,from,to,weekKey){
     target=Math.round(emp.weeklyVisits*Math.min(7,nd)/7);counted=Math.min(vis.length,target);dayBase=emp.weeklyVisits;
   }
   var exDays=(weekKey?xGetDays(emp.id,weekKey):[]).filter(function(d){return d>=s&&d<=e;});
-  var credit=exDays.length?Math.round(dayBase*exDays.length/6):0;
+  // الإعفاء: الهدف الأسبوعي ÷ 6 أيام × أيام الإعفاء، ويُقرَّب لأعلى دائماً (6.2 → 7)
+  var credit=exDays.length?Math.ceil(dayBase*exDays.length/6-1e-9):0;
   var eff=Math.min(target,counted+credit);
   return{branches:brs,rows:rows,target:target,counted:counted,exemptDays:exDays,exemptCredit:credit,effectiveDone:eff,
     pct:target>0?Math.min(100,Math.round(eff/target*100)):0};
@@ -1998,7 +1995,7 @@ function renderSupVisitsPage(body, selectedWeek){
   h+='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:15px;margin-bottom:14px;">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;">'+
     '<div><div style="font-size:12px;font-weight:600;">'+( selectedWeek&&selectedWeek!==getWeekKey()?'الأسبوع المحدد':'هذا الأسبوع')+'</div><div style="font-size:11px;color:#8E8E93;">'+getWeekLabelForKey(week)+'</div></div>'+
-    '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+done+'/'+effectiveTarget+'</div><div style="font-size:10px;color:#8E8E93;">زيارة</div></div></div>'+
+    '<div style="text-align:center;"><div style="font-size:22px;font-weight:700;color:'+pctColor+';">'+effectiveDoneSup+'/'+effectiveTarget+'</div><div style="font-size:10px;color:#8E8E93;">'+(supExemptCredit?done+' زيارة + '+supExemptCredit+' إعفاء':'زيارة')+'</div></div></div>'+
     '<div style="height:7px;background:#F2F2F7;border-radius:4px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+pctColor+';border-radius:4px;"></div></div></div>';
   h+='<div style="margin-top:8px;margin-bottom:12px;">'+((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="pending";})?'<div style="background:#FFFBEB;border-radius:7px;padding:6px 10px;font-size:11px;color:#92400E;">⏳ طلب قيد المراجعة</div>':((window._exemptRequests||[]).find(function(r){return r.empId===emp.id&&r.weekKey===week&&r.status==="approved";})?'<div style="background:#ECFDF5;border-radius:7px;padding:6px 10px;font-size:11px;color:#065F46;font-weight:600;">✓ موافق على الإعفاء</div>':'<button onclick="openExemptRequestFn()" style="width:100%;padding:7px;background:#F9F9FB;color:#636366;border:1px dashed #C7C7CC;border-radius:7px;font-size:11px;cursor:pointer;">⚡ طلب إعفاء من زيارة</button>'))+'</div>';
   if(!branches.length&&!getOversightBranches(emp,wkSat,wkFri).length){h+='<div class="empty-st"><div style="font-size:36px;">🗺️</div><div style="font-size:13px;margin-top:10px;">لا توجد فروع</div></div>';body.innerHTML=h;return;}
@@ -2475,7 +2472,7 @@ function renderSupEmployees(body){
   if(!mySubs.length){h+='<div class="empty-st"><div style="font-size:40px;">👤</div><div style="font-size:13px;margin-top:10px;">لا يوجد موظفون فرعيون</div></div>';body.innerHTML=h;return;}
   h+=mySubs.map(function(s){
     var onLeave=isOnLeave(s);
-    return '<div class="card">'+
+    return '<div class="card"'+(subCertAlert(s)?' style="'+RED_BOX+'"':'')+'>'+
       '<div class="crow"><div class="av a1" style="font-size:18px;">👤</div>'+
       '<div class="ci"><div class="cn">'+s.name+(onLeave?' <span class="leavebadge">🌴</span>':'')+'</div>'+
       '<div class="cs">'+(s.role||'موظف فرعي')+(s.phone?' · '+s.phone:'')+'</div>'+
@@ -3133,7 +3130,7 @@ function getWorkDaysInMonth(year, month){
 // • آخر موعد لتقرير يوم D: الساعة 4 فجراً (بتوقيت الرياض) من اليوم التالي. بعدها «متأخر» ولا يُحتسب.
 // • وقت الرفع المعتمد = وقت إنشاء المستند في خادم Firebase (أول رفع)، ولا يتأثر بالتعديل أو بساعة الجوال.
 // • الأسبوع سبت→جمعة، وفيه يوم أوف واحد مرن (أي يوم) ⇒ المطلوب 6 تقارير من 7 أيام.
-// • الأسبوع يُحسب كاملاً للشهر الذي يقع فيه أغلب أيامه (4 أيام أو أكثر) حتى لا يُقسم يوم الأوف بين شهرين.
+// • الأسبوع الذي يعبر شهرين يُقسم بالأيام بين الشهرين (نفس قاعدة الزيارات).
 function reportDeadline(reportDate){
   var d=_ymd(reportDate);d.setDate(d.getDate()+1);
   return new Date(_fmt(d)+'T'+String(BIZ_DAY_START_HOUR).padStart(2,'0')+':00:00+03:00');
@@ -3163,40 +3160,59 @@ function getMonthFullWeeks(year,month){
   return weeks;
 }
 var DAILY_REQ_PER_WEEK=6;
+// تفصيل أسبوعي: الأيام بدون تقرير، والتقارير المتأخرة (بالتاريخ واليوم)
+function dailyMissingHtml(de){
+  var DN=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+  var lbl=function(ds){var d=_ymd(ds);return DN[d.getDay()]+' '+d.getDate()+'/'+(d.getMonth()+1);};
+  var h='';
+  (de.weeks||[]).forEach(function(w){
+    var wd=(de.days||[]).filter(function(d){return d.wk===w.wkKey;});
+    var missing=wd.filter(function(d){return !d.reported;}),late=wd.filter(function(d){return d.late;});
+    var ok=w.done>=w.required;
+    h+='<div style="border-top:1px dotted #E5E5EA;padding:4px 0;font-size:10px;">';
+    h+='<div style="display:flex;justify-content:space-between;"><span style="color:#636366;">'+lbl(w.start)+' ← '+lbl(w.end)+(w.days<7?' ('+w.days+' أيام من الأسبوع)':'')+'</span><b style="color:'+(ok?'#16A34A':'#DC2626')+';">'+w.done+'/'+w.required+(ok?' ✓':'')+'</b></div>';
+    if(missing.length)h+='<div style="color:'+(ok?'#8E8E93':'#DC2626')+';">بدون تقرير: '+missing.map(function(d){return lbl(d.date);}).join('، ')+(ok?' (أوف)':'')+'</div>';
+    if(late.length)h+='<div style="color:#D97706;">⚠️ متأخر: '+late.map(function(d){return lbl(d.date)+(d.uploadedAt?' (رُفع '+new Date(d.uploadedAt).toLocaleString('ar',{weekday:'short',hour:'2-digit',minute:'2-digit'})+')':'');}).join('، ')+'</div>';
+    h+='</div>';
+  });
+  return h;
+}
 function evalDailyReports(emp, year, month, nowMs){
+  // الأسبوع (سبت→جمعة) الذي يعبر شهرين يُقسم بالأيام: المطلوب لكل جزء = 6 × أيامه ÷ 7 (يُقرَّب، والمجموع دائماً 6)
   var now=nowMs||Date.now();
   var maxPts=(emp.points&&emp.points['daily'])?parseFloat(emp.points['daily'])||0:0;
-  var weeks=getMonthFullWeeks(year,month);
   var required=0,counted=0,lateCnt=0,days=[],weekRows=[];
-  weeks.forEach(function(w){
-    var passed=0,onTimeCnt=0;
-    w.days.forEach(function(d){
-      var rep=dailyReports[emp.id+'_'+d+'_rpt'];
+  getMonthWeeks(year,month).forEach(function(w){
+    var n=w.days,passed=0,onTimeCnt=0,fr=[];
+    for(var d=new Date(w.start);d<=w.end;d.setDate(d.getDate()+1))fr.push(_fmt(d));
+    fr.forEach(function(ds){
+      var rep=dailyReports[emp.id+'_'+ds+'_rpt'];
       var up=reportUploadTime(rep);
-      var due=now>=reportDeadline(d).getTime();
-      var onTime=!!rep&&isReportOnTime(d,up);
+      var due=now>=reportDeadline(ds).getTime();
+      var onTime=!!rep&&isReportOnTime(ds,up);
       if(!due&&!onTime)return; // يوم لم ينتهِ وقته بعد ولا تقرير له
       if(due)passed++;
       if(onTime)onTimeCnt++;
       var late=!!rep&&!onTime;
       if(late)lateCnt++;
-      days.push({date:d,reported:!!rep,onTime:onTime,late:late,uploadedAt:up,pts:0});
+      days.push({date:ds,reported:!!rep,onTime:onTime,late:late,uploadedAt:up,pts:0,wk:w.wkKey});
     });
     if(!passed)return;
-    var req=Math.min(DAILY_REQ_PER_WEEK,Math.max(0,passed-1)); // يوم أوف واحد مسموح
+    var full=Math.round(DAILY_REQ_PER_WEEK*n/7);
+    var req=passed>=n?full:Math.min(full,Math.max(0,passed-1)); // الجزء الجاري: يوم أوف مسموح
     var done=Math.min(onTimeCnt,req);
     required+=req;counted+=done;
-    weekRows.push({wkKey:w.wkKey,required:req,done:done,onTime:onTimeCnt});
+    weekRows.push({wkKey:w.wkKey,start:fmtDate(w.start),end:fmtDate(w.end),days:n,required:req,done:done,onTime:onTimeCnt});
   });
   var pct=required>0?Math.min(100,Math.round(counted/required*100)):0;
   var ptPerReport=maxPts&&required?maxPts/required:0;
   var left={};weekRows.forEach(function(w){left[w.wkKey]=w.done;});
-  days.forEach(function(d){var wk=getWeekKeyForDate(d.date);if(d.onTime&&left[wk]>0){d.pts=ptPerReport;left[wk]--;}});
+  days.forEach(function(d){if(d.onTime&&left[d.wk]>0){d.pts=ptPerReport;left[d.wk]--;}});
   var res={
     score:Math.round(maxPts*pct/100*10)/10,total:maxPts,pct:pct,days:days,weeks:weekRows,
-    workDaysInMonth:required, // المطلوب (6 أسبوعياً بعد خصم يوم الأوف)
+    workDaysInMonth:required, // المطلوب
     passedDays:counted,       // المرفوع في الوقت والمحتسب
-    late:lateCnt              // مرفوع متأخراً — يظهر ولا يُحتسب
+    late:lateCnt              // متأخر — يظهر ولا يُحتسب
   };
   if(!maxPts)res.noPoints=true;
   return res;
@@ -3499,7 +3515,7 @@ function renderSupEvalsList(body){
     var remaining=Math.max(0,required-done);
     var color=onLeave?'#8E8E93':done>=required?'#16A34A':done>0?'#D97706':'#DC2626';
     var lastEval=subEvals[0];
-    h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(onLeave?'#E5E5EA':done>=required?'#34C759':done>0?'#F59E0B':'#E5E5EA')+';padding:13px;margin-bottom:10px;'+(onLeave?'opacity:0.6;':'')+'">'; 
+    h+='<div style="background:#fff;border-radius:12px;border:1.5px solid '+(onLeave?'#E5E5EA':done>=required?'#34C759':done>0?'#F59E0B':'#E5E5EA')+';padding:13px;margin-bottom:10px;'+(onLeave?'opacity:0.6;':'')+(subCertAlert(sub)?RED_BOX:'')+'">'; 
     h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">';
     var hc=certDaysLeft(sub.healthCertExpiry);
     var hcWarn=hc!==null&&hc<=30;
@@ -3589,7 +3605,7 @@ function renderBranchEvalsList(body){
     h+='<div style="height:100%;width:'+Math.min(100,required>0?Math.round(done/required*100):0)+'%;background:'+color+';border-radius:3px;"></div></div>';
     if(lastEval){var c=lastEval.pct>=90?'#16A34A':lastEval.pct>=70?'#D97706':'#DC2626';
       h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:6px;">آخر تقييم: '+lastEval.date+' · '+(lastEval.shift==='morning'?'☀️':'🌙')+' — <span style="color:'+c+';font-weight:600;">'+lastEval.pct+'% ('+lastEval.grade+')</span></div>';}
-    h+='<button data-bidx="'+i+'" data-bid="'+b.branchId+'" onclick="_branchEvalBtn(this)" style="width:100%;padding:10px;background:#5046E5;color:#fff;border:none;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;">+ تقييم جديد</button>';
+    h+='<button data-bidx="'+i+'" data-bid="'+(b.branchId||'')+'" onclick="_branchEvalBtn(this)" style="width:100%;padding:10px;background:#5046E5;color:#fff;border:none;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;">+ تقييم جديد</button>';
     h+='</div>';
   });
   body.innerHTML=h;
@@ -4348,24 +4364,32 @@ async function saveWarehouseEval(){
 
 // تقييم المستودع في التقييم الشهري
 // ── تقييم الفروع (إنجاز التقييم = الإجراء) ──
+// قائمة فروع المشرف كما تظهر في صفحة تقييم الفروع (ترتيبها هو branchIdx المحفوظ في التقييم)
+function _nonLabBranches(emp){return (emp&&emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&(b.name||'').indexOf('معمل')===-1;});}
+function _validId(x){return typeof x==='string'&&x!==''&&x!=='undefined'&&x!=='null';}
+// مطابقة تقييم بفرع: بالمعرّف أولاً، ثم بترتيب الفرع في صفحة التقييم (كما تحسبه صفحة المشرف)، ثم بالاسم
 function _evalMatchesBranch(e,b){
-  if(e.branchId&&b.branchId)return e.branchId===b.branchId;
+  if(_validId(e.branchId)&&_validId(b.branchId))return e.branchId===b.branchId;
+  if(b._evIdx!==undefined&&b._evIdx>=0&&e.branchIdx!==undefined&&e.branchIdx!==''&&parseInt(e.branchIdx)>=0)return parseInt(e.branchIdx)===b._evIdx;
   if(e.branchName&&b.name)return e.branchName===b.name;
-  if(e.branchIdx!==undefined&&e.branchIdx!==''&&b._idx>=0)return parseInt(e.branchIdx)===b._idx;
   return false;
 }
 // تقييم الفروع: لكل فرع على حدة، بنسبة أيام ملكية الفرع في الشهر (النقل + startDate)
 function evalBranchRating(emp, year, month){
   var monthKey=year+'-'+String(month+1).padStart(2,'0');
   var first=new Date(year,month,1),last=new Date(year,month+1,0),dim=last.getDate();
+  var evList=_nonLabBranches(emp);
   var branches=getBranchesForEmp(emp,first,last).filter(function(b){
     if(b.isLabBranch||(b.name||'').indexOf('معمل')!==-1)return false;
     if(!branchPerm(b,'primary','branch_eval'))return false;
     return (b.reqMorning||0)+(b.reqEvening||0)>0;
+  }).map(function(b){
+    var k=evList.findIndex(function(x){return (_validId(b.branchId)&&x.branchId===b.branchId)||(!_validId(b.branchId)&&x.name===b.name);});
+    return Object.assign(b,{_evIdx:b._historical?-1:k});
   });
   if(!branches.length)return{noData:true};
   var evals=(window._branchEvals||[]).filter(function(e){
-    return e.supervisorId===emp.id&&e.formType!=='lab_facility'&&(e.date||'').indexOf(monthKey)===0;
+    return e.supervisorId===emp.id&&e.formType!=='lab_facility'&&e.formType!=='quality_branch'&&(e.date||'').indexOf(monthKey)===0;
   });
   var totalReq=0,done=0,rows=[];
   branches.forEach(function(b){
@@ -4692,10 +4716,11 @@ function _branchEvalBtn(el){
   var idx=parseInt(el.getAttribute('data-bidx'));
   var bid=el.getAttribute('data-bid')||'';
   var emp=curUser;
-  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;});
-  var b=branches[idx];
+  // نفس قائمة صفحة التقييم (بدون فروع المعمل) — كان الاختلاف يحفظ التقييم باسم فرع مجاور
+  var branches=_nonLabBranches(emp);
+  var b=(bid?branches.find(function(x){return x.branchId===bid;}):null)||branches[idx];
   if(!b)return;
-  openBranchEvalForm(idx,bid,b.name);
+  openBranchEvalForm(branches.indexOf(b),b.branchId||'',b.name);
 }
 
 function openBranchEvalForm(branchIdx,branchId,branchName){
@@ -8738,6 +8763,9 @@ async function markSeen(section){
   renderBadges();
 }
 
+// تنبيه الشهادة الصحية/التثقيف: منتهية أو باقٍ عليها 30 يوماً أو أقل → المربع كله أحمر حتى تُحدَّث
+function subCertAlert(s){var a=certDaysLeft(s&&s.healthCertExpiry),b=certDaysLeft(s&&s.healthEduExpiry);return (a!==null&&a<=30)||(b!==null&&b<=30);}
+var RED_BOX='background:#FEE2E2;border:2px solid #DC2626;';
 // عدد الأيام المتبقية لتاريخ انتهاء (YYYY-MM-DD) — null إن لم يُحدَّد
 function certDaysLeft(ds){
   if(!ds||!/^\d{4}-\d{2}-\d{2}$/.test(ds))return null;
@@ -8848,7 +8876,7 @@ function _setSubsHtml(){
   h+='<div style="font-size:11px;color:#8E8E93;margin-bottom:8px;">'+list.length+' موظف</div>';
   list.forEach(function(s){
     var onLeave=isOnLeave(s),hc=certDaysLeft(s.healthCertExpiry),he=certDaysLeft(s.healthEduExpiry);
-    h+='<div style="background:#fff;border-radius:12px;border:1px solid '+(hc!==null&&hc<=30?'#FCA5A5':'#E5E5EA')+';padding:12px;margin-bottom:9px;">';
+    h+='<div style="background:#fff;border-radius:12px;border:1px solid #E5E5EA;padding:12px;margin-bottom:9px;'+(subCertAlert(s)?RED_BOX:'')+'">';
     h+='<div style="font-size:14px;font-weight:700;">'+s.name+(onLeave?' <span class="leavebadge">🌴 إجازة</span>':'')+(s.isLabEmp?' <span style="font-size:10px;color:#8E8E93;">🧪 معمل</span>':'')+'</div>';
     h+='<div style="font-size:11px;color:#636366;margin:3px 0 6px;">'+(s.role||'موظف')+' · '+(s.supervisorId?'المشرف: '+_empName(s.supervisorId):'<span style="color:#DC2626;">غير معيّن</span>')+(s.phone?' · '+s.phone:'')+'</div>';
     if(s.healthCertExpiry||s.healthEduExpiry){
@@ -9217,7 +9245,7 @@ function renderQEmpPage(body){
     bySup[sid].forEach(function(s){
       var done=(window._empEvals||[]).filter(function(e){return e.subId===s.id&&e.evaluatorRole==='quality'&&e.supervisorId===curUser.id&&(e.date||'').indexOf(mk)===0;}).length;
       var onLeave=isOnLeave(s),hc=certDaysLeft(s.healthCertExpiry),warn=hc!==null&&hc<=30,ok=done>=per;
-      h+='<div style="background:#fff;border-radius:11px;border:1.5px solid '+(ok?'#34C759':'#E5E5EA')+';padding:11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;'+(onLeave?'opacity:.6;':'')+'">'+
+      h+='<div style="background:#fff;border-radius:11px;border:1.5px solid '+(ok?'#34C759':'#E5E5EA')+';padding:11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;'+(onLeave?'opacity:.6;':'')+(subCertAlert(s)?RED_BOX:'')+'">'+
         '<div style="flex:1;"><div style="font-size:13px;font-weight:700;'+(warn?'background:#FEE2E2;color:#B91C1C;border-radius:6px;padding:2px 7px;display:inline-block;':'')+'">'+s.name+(onLeave?' <span class="leavebadge">🌴 إجازة</span>':'')+'</div>'+
         (warn?'<div style="font-size:10px;color:#DC2626;font-weight:600;">🩺 '+(hc<0?'الشهادة الصحية منتهية':'الشهادة الصحية تنتهي خلال '+hc+' يوم')+'</div>':'')+
         '<div style="font-size:10px;color:'+(ok?'#16A34A':'#8E8E93')+';font-weight:600;">'+done+'/'+per+(ok?' ✓':'')+'</div></div>'+
@@ -9315,7 +9343,8 @@ async function initSupLicenses(body){
 function buildLicenseCard(b,lic,supName){
   var bid=b.branchId||b.name;
   var today=new Date();today.setHours(0,0,0,0);
-  var h='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:14px;margin-bottom:12px;">';
+  var alertCard=LICENSE_FIELDS.some(function(f){var d=certDaysLeft(lic[f.key]);return d!==null&&d<=30;});
+  var h='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:14px;margin-bottom:12px;'+(alertCard?RED_BOX:'')+'">';
   h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">';
   h+='<div style="font-size:14px;font-weight:700;">🏪 '+b.name+'</div>';
   h+='<div style="font-size:11px;color:#8E8E93;">'+supName+'</div></div>';
@@ -9325,8 +9354,8 @@ function buildLicenseCard(b,lic,supName){
     if(val){
       var exp=new Date(val+'T00:00:00');
       var diff=Math.ceil((exp-today)/(1000*60*60*24));
-      if(diff<0){statusColor='#DC2626';statusText='⚠️ منتهي منذ '+Math.abs(diff)+' يوم';bgColor='#FEF2F2';}
-      else if(diff<=30){statusColor='#D97706';statusText='⏰ ينتهي خلال '+diff+' يوم';bgColor='#FFFBEB';}
+      if(diff<0){statusColor='#DC2626';statusText='⚠️ منتهي منذ '+Math.abs(diff)+' يوم';bgColor='#FECACA';}
+      else if(diff<=30){statusColor='#DC2626';statusText='⏰ ينتهي خلال '+diff+' يوم';bgColor='#FECACA';}
       else{statusColor='#16A34A';statusText='✓ ينتهي '+exp.toLocaleDateString('ar-SA',{day:'numeric',month:'long',year:'numeric'});bgColor='#F0FDF4';}
     }
     h+='<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:'+bgColor+';border-radius:9px;margin-bottom:6px;">';
