@@ -6770,10 +6770,13 @@ function bonusCalculatorHtml(list,month,year){
   h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:10px;line-height:1.7;">لكل 1000 ريال من مبيعات الفرع × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال (تُقسم بالتساوي)، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. أدخل عدد موظفي كل فرع.</div>';
   h+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;text-align:center;"><tr>'+
     ['الفرع','المبيعات','البونص','الموظفون','نصيب الموظفين','للموظف','المشرف','الرقابي'].map(function(x){return '<th style="'+th+'">'+x+'</th>';}).join('')+'</tr>';
+  var shown=0;
   list.forEach(function(item){
     var sh=calcBonusShares(item,month,year),r=sh.res;
-    add(item.emp,'primary',sh.primary);add(sh.ovEmp,'oversight',sh.oversight);sumEmp+=sh.empPool;
     var on=r.salesAchieved&&sh.sales>0;
+    if(!on)return; // الجدول للفروع المستحقة فقط
+    shown++;
+    add(item.emp,'primary',sh.primary);add(sh.ovEmp,'oversight',sh.oversight);sumEmp+=sh.empPool;
     h+='<tr style="'+(on?'':'opacity:.5;')+'"><td style="'+td+'text-align:right;font-weight:700;">'+item.branch.name+'<div style="font-size:9px;color:#8E8E93;font-weight:500;">'+item.emp.name+(sh.ovEmp?' · رقابي: '+sh.ovEmp.name:'')+'</div></td>'+
       '<td style="'+td+'">'+(sh.sales?_fmtNum(sh.sales):'—')+'</td>'+
       '<td style="'+td+'color:'+(r.tier===1?'#16A34A':r.tier?'#D97706':'#DC2626')+';font-weight:700;">'+r.bonusPct+'%'+(r.tier===0.5?'<div style="font-size:9px;">× نصف المبلغ</div>':'')+'</td>'+
@@ -6784,6 +6787,7 @@ function bonusCalculatorHtml(list,month,year){
       '<td style="'+td+'">'+(on&&sh.ovEmp?_sar(sh.oversight):'—')+'</td></tr>';
   });
   h+='</table></div>';
+  if(!shown)h+='<div style="font-size:12px;color:#8E8E93;text-align:center;padding:12px;">لا توجد فروع مستحقة للبونص هذا الشهر</div>';
   h+='<div style="font-size:12px;font-weight:700;margin:12px 0 6px;">نصيب المشرفين</div>';
   var ids=Object.keys(tot);
   if(!ids.length)h+='<div style="font-size:11px;color:#8E8E93;">لا يوجد استحقاق هذا الشهر</div>';
