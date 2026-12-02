@@ -1892,7 +1892,7 @@ function getOversightBranches(emp,from,to){
     if(!b.branchId||en.owner===emp.id)return;
     if(isQ){ // مدير الجودة: فروع الجودة المفعّلة بصلاحية الزيارات وهدفها الخاص
       var o=emps.find(function(x){return x.id===en.owner;});
-      if(en.idx<0||!o||supType(o)==='quality'||!qEnabled(b)||b.isLabBranch||b.visitsOnly||!branchPerm(b,'quality','visits'))return;
+      if(en.idx<0||!o||supType(o)==='quality'||!qEnabled(b)||b.isLabBranch||_isOvCopy(b,o)||!branchPerm(b,'quality','visits'))return;
     } else if(b.oversightSupId!==emp.id||!branchPerm(b,'oversight','visits'))return;
     var days=[];
     for(var d=new Date(s);_fmt(d)<=e;d.setDate(d.getDate()+1)){var ds=_fmt(d);if(b.startDate&&ds<b.startDate)continue;days.push(ds);}
@@ -4100,7 +4100,7 @@ function renderAdminBranchEvals(body){
     var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.name.includes('معمل')&&!b.isLabBranch;});
     if(!branches.length)return;
     h+='<div class="sechd">'+emp.name+'</div>';
-    branches.forEach(function(b,i){
+    branches.forEach(function(b,i){if(_isOvCopy(b,emp))return; // نسخة رقابية مكررة
       var brEvals=evals.filter(function(e){return e.supervisorId===emp.id&&eBranchMatch(e,b&&b.branchId||'',i)&&(e.date||'').startsWith(monthKey);});
       var done=brEvals.length;
       var last=brEvals.sort(function(a,c){return (c.date||'').localeCompare(a.date||'');})[0];
@@ -4520,7 +4520,7 @@ function renderHousingAdminPage(body){
   var totalActive=0, totalDone=0;
   emps.forEach(function(emp){
     var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.name.includes('\u0645\u0639\u0645\u0644')&&!b.isLabBranch;});
-    branches.forEach(function(b,i){
+    branches.forEach(function(b,i){if(_isOvCopy(b,emp))return; // نسخة رقابية مكررة
       var req=b.housingRequired||0;
       if(req<1)return;
       totalActive++;
@@ -4543,7 +4543,7 @@ function renderHousingAdminPage(body){
     var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.name.includes('\u0645\u0639\u0645\u0644')&&!b.isLabBranch;});
     if(!branches.length)return;
     h+='<div class="sechd">'+emp.name+'</div>';
-    branches.forEach(function(b,i){
+    branches.forEach(function(b,i){if(_isOvCopy(b,emp))return; // نسخة رقابية مكررة
       var req=b.housingRequired||0;
       var brEvals=evals.filter(function(e){return e.supervisorId===emp.id&&eBranchMatch(e,b&&b.branchId||'',i)&&(e.date||'').startsWith(monthKey);});
       var done=brEvals.length;
@@ -5995,7 +5995,7 @@ function renderSalesResults(){
 
   var allBranches=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       allBranches.push({emp:emp,branch:b,branchId:b.branchId||''});
     });
   });
@@ -6133,7 +6133,7 @@ function renderTargetForm(){
 
   var allBranches=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       allBranches.push({emp:emp,branch:b,branchId:b.branchId||''});
     });
   });
@@ -6335,7 +6335,7 @@ function parseExcelRows(rows){
   // ── اقرأ البيانات من بعد header ──
   var allBranches=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!_isOvCopy(b,emp);}).forEach(function(b){
       allBranches.push({branch:b,bid:b.branchId||'',emp:emp});
     });
   });
@@ -6433,7 +6433,7 @@ function renderSupSalesPage(body){
   var curYear=now.getFullYear();
   var curQ=_currentQuarter(now.getMonth());
 
-  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;});
+  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,curUser);});
   if(!branches.length){
     body.innerHTML='<div class="empty-st"><div style="font-size:40px;">🎯</div><div style="font-size:13px;margin-top:10px;">لا توجد فروع</div></div>';
     return;
@@ -6499,7 +6499,7 @@ function renderSupQuarterTargets(){
   var q=parseInt((document.getElementById('ss-q')||{value:1}).value);
   var year=parseInt((document.getElementById('ss-qyear')||{value:new Date().getFullYear()}).value);
   var months=_quarterMonths(q);
-  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;});
+  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,curUser);});
 
   var h='<div class="sechd">أهداف Q'+q+' — '+year+'</div>';
 
@@ -6579,7 +6579,7 @@ function renderSupSalesResults(){
   var month=parseInt((document.getElementById('ss-month')||{value:1}).value);
   var year=parseInt((document.getElementById('ss-year')||{value:new Date().getFullYear()}).value);
   var q=_currentQuarter(month-1);
-  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;});
+  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,curUser);});
 
   var achieved=0;
   var h='';
@@ -6731,14 +6731,14 @@ function _bonusBranchList(){
   var out=[];
   emps.forEach(function(emp){
     if(supType(emp)==='quality')return;
-    (emp.branches||[]).forEach(function(b){if(b&&b.name&&!b.isLabBranch&&!b.visitsOnly)out.push({emp:emp,branch:b,bid:b.branchId||''});});
+    (emp.branches||[]).forEach(function(b){if(b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp))out.push({emp:emp,branch:b,bid:b.branchId||''});});
   });
   return out;
 }
 // المشرف الرقابي على الفرع: المعيَّن رقابياً، أو من عنده نسخة «زيارات فقط» من الفرع
 function _bonusOversightOf(item){
   if(item.branch.oversightSupId){var o=emps.find(function(e){return e.id===item.branch.oversightSupId;});if(o)return o;}
-  return emps.find(function(o){return o.id!==item.emp.id&&(o.branches||[]).some(function(x){return x&&x.visitsOnly&&x.name===item.branch.name;});})||null;
+  return emps.find(function(o){return o.id!==item.emp.id&&(o.branches||[]).some(function(x){return x&&x.name===item.branch.name&&_isOvCopy(x,o);});})||null;
 }
 function _bonusEmpCount(item,month,year){
   var key=(item.bid||item.branch.name)+'_'+year+'_'+month,d=_bonusData[key];
@@ -7094,7 +7094,7 @@ function openApifyPull(){
   // اجمع الفروع التي عندها placeId
   var withPlaceId=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       var s=_bonusSettings[b.branchId||b.name];
       if(s&&s.placeId)withPlaceId.push({branch:b,bid:b.branchId||'',placeId:s.placeId});
     });
@@ -7123,7 +7123,7 @@ async function runApifyPull(month,year){
 
   var branchList=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       var s=_bonusSettings[b.branchId||b.name];
       if(s&&s.placeId)branchList.push({branch:b,bid:b.branchId||b.name,placeId:s.placeId});
     });
@@ -7395,7 +7395,7 @@ function renderSupBonusResults(){
   var body=document.getElementById('sup-bonus-results');if(!body)return;
   var month=parseInt((document.getElementById('sb-month')||{value:1}).value);
   var year=parseInt((document.getElementById('sb-year')||{value:2026}).value);
-  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.visitsOnly;});
+  var branches=(curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,curUser);});
 
   var h=supBonusEntitlementHtml(curUser,month,year);
   branches.forEach(function(b){
@@ -7522,7 +7522,7 @@ function openBonusDataEntry(month,year){
   // فروع حققت الهدف فقط
   var qualified=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       var res=calcBranchBonus(b,b.branchId||'',month,year);
       if(res.salesAchieved) qualified.push({branch:b,bid:b.branchId||b.name,emp:emp});
     });
@@ -7748,7 +7748,7 @@ function rptDaily(emp,month,year){
 
 function rptVisits(emp,month,year){
   var mk=year+'-'+String(month).padStart(2,'0');
-  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;});
+  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);});
   var rows=[['الفرع','الزيارات','الهدف','النسبة']];
   var totV=0,totT=0;
   branches.forEach(function(b,i){
@@ -7766,7 +7766,7 @@ function rptVisits(emp,month,year){
 
 function rptHousing(emp,month,year){
   var mk=year+'-'+String(month).padStart(2,'0');
-  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&(b.housingRequired||0)>0;});
+  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&(b.housingRequired||0)>0&&!_isOvCopy(b,emp);});
   if(!branches.length)return [];
   var rows=[['الفرع','المطلوب','المرفوع','الحالة']];
   branches.forEach(function(b,i){
@@ -7798,7 +7798,7 @@ function rptWAIssues(emp,month,year){
 }
 
 function rptBonus(emp,month,year){
-  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;});
+  var branches=(emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);});
   var rows=[['الفرع','التارقت','المبيعات','رضا العملاء','الخدمة','البونص']];
   branches.forEach(function(b){
     var bid=b.branchId||'';
@@ -8920,6 +8920,18 @@ var PERM_ROLES=[{k:'primary',n:'الأساسي'},{k:'oversight',n:'الرقاب�
 var PERM_DEFAULT={primary:{visits:1,branch_eval:1,housing:1,emp_eval:1,licenses:1},oversight:{visits:1},quality:{visits:1,branch_eval:1,emp_eval:1}};
 function supType(e){return (e&&e.supType)||'branch';}
 // صلاحية دور على فرع (الافتراضي إن لم تُحدَّد)
+// نسخة رقابية مكررة: فرع موجود عند مشرف آخر كفرع أساسي (له هدف تقييم)، وهذه النسخة بلا هدف تقييم — أو مُعلَّمة «زيارات فقط»
+// تُخفى من قوائم الفروع (التقييمات/السكن/التراخيص/المبيعات/البونص) وتبقى للزيارات فقط. التعليم اليدوي في الإعدادات يتقدّم على الاكتشاف التلقائي.
+function _hasEvalTarget(b){return ((b.reqMorning||0)+(b.reqEvening||0))>0||(b.housingRequired||0)>0;}
+function _isOvCopy(b,owner){
+  if(!b)return false;
+  if(b.visitsOnly===true)return true;
+  if(b.visitsOnly===false||_hasEvalTarget(b))return false;
+  var oid=owner&&owner.id;
+  return (emps||[]).some(function(o){
+    return o.id!==oid&&supType(o)!=='quality'&&(o.branches||[]).some(function(x){return x&&x!==b&&x.name===b.name&&x.visitsOnly!==true&&_hasEvalTarget(x);});
+  });
+}
 function branchPerm(b,role,type){
   if(role==='primary'&&b&&b.visitsOnly&&type!=='visits')return false; // فرع «زيارات فقط» (رقابي): بدون تقييمات
   var p=b&&b.perms&&b.perms[role];
@@ -9048,8 +9060,9 @@ function _setBranchesHtml(){
         '☀️<input type="number" min="0" class="finp"'+A+'value="'+(b.ovTargetMorning||0)+'" onchange="setBranchField(this,\'ovTargetMorning\',Math.max(0,parseInt(this.value)||0))" style="margin:0;padding:5px;width:56px;text-align:center;"/>'+
         '🌙<input type="number" min="0" class="finp"'+A+'value="'+(b.ovTargetEvening||0)+'" onchange="setBranchField(this,\'ovTargetEvening\',Math.max(0,parseInt(this.value)||0))" style="margin:0;padding:5px;width:56px;text-align:center;"/></div>';
       var dups=emps.filter(function(o){return o.id!==e.id&&supType(o)!=='quality'&&(o.branches||[]).some(function(x){return x&&x.name===b.name;});});
-      h+='<span style="color:#636366;">زيارات فقط</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex-wrap:wrap;"><input type="checkbox"'+A+(b.visitsOnly?' checked':'')+' onchange="setBranchField(this,\'visitsOnly\',this.checked)" style="width:18px;height:18px;accent-color:#5046E5;"/>'+
-        (b.visitsOnly?'رقابي: زيارات فقط بدون تقييمات':'لا')+(dups.length?' <span style="font-size:10px;color:#D97706;font-weight:700;">⚠️ مكرر عند '+dups.map(function(o){return o.name;}).join('، ')+'</span>':'')+'</label>';
+      var vo=_isOvCopy(b,e);
+      h+='<span style="color:#636366;">زيارات فقط</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex-wrap:wrap;"><input type="checkbox"'+A+(vo?' checked':'')+' onchange="setBranchField(this,\'visitsOnly\',this.checked)" style="width:18px;height:18px;accent-color:#5046E5;"/>'+
+        (vo?'رقابي: زيارات فقط بدون تقييمات'+(b.visitsOnly===undefined?' <span style="font-size:10px;color:#8E8E93;">(تلقائي)</span>':''):'لا')+(dups.length?' <span style="font-size:10px;color:#D97706;font-weight:700;">⚠️ مكرر عند '+dups.map(function(o){return o.name;}).join('، ')+'</span>':'')+'</label>';
       h+='<span style="color:#636366;">مدير الجودة</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox"'+A+(qEnabled(b)?' checked':'')+' onchange="setBranchField(this,\'qualityEnabled\',this.checked)" style="width:18px;height:18px;accent-color:#5046E5;"/>'+
         (qEnabled(b)?'يشرف عليه':'لا يشرف عليه')+(hasQuality?'':' <span style="font-size:10px;color:#D97706;">(لا يوجد مدير جودة)</span>')+'</label>';
       if(hasQuality&&qEnabled(b)&&!b.visitsOnly)h+='<span style="color:#636366;">زيارات الجودة/أسبوع</span><div style="display:flex;gap:6px;align-items:center;">'+
@@ -9333,7 +9346,7 @@ async function saveCustomForm(){
 function qualityBranches(perm){
   return _allBranchEntries().filter(function(en){
     var o=emps.find(function(e){return e.id===en.owner;});
-    return en.idx>=0&&o&&supType(o)!=='quality'&&qEnabled(en.b)&&!en.b.isLabBranch&&!en.b.visitsOnly&&branchPerm(en.b,'quality',perm||'branch_eval');
+    return en.idx>=0&&o&&supType(o)!=='quality'&&qEnabled(en.b)&&!en.b.isLabBranch&&!_isOvCopy(en.b,o)&&branchPerm(en.b,'quality',perm||'branch_eval');
   }).map(function(en){return Object.assign({},en.b,{_primaryId:en.owner});});
 }
 // الموظفون الذين يقيّمهم: موظفو المشرفين الذين لديهم فرع واحد على الأقل مفعّل للجودة بصلاحية تقييم الموظفين
@@ -9459,7 +9472,7 @@ async function initLicensesAdmin(){
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
   var h='';
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       h+=buildLicenseCard(b,licMap[b.branchId||b.name]||{},emp.name);
     });
   });
@@ -9471,7 +9484,7 @@ async function initSupLicenses(body){
   var docs=await fbGet('branchLicenses');
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
   var h='';
-  (curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses');}).forEach(function(b){
+  (curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses')&&!_isOvCopy(b,curUser);}).forEach(function(b){
     h+=buildLicenseCard(b,licMap[b.branchId||b.name]||{},curUser.name);
   });
   body.innerHTML=h||'<div class="empty-st"><div style="font-size:36px;">📋</div><div>لا توجد فروع</div></div>';
@@ -9597,7 +9610,7 @@ function exportBonusExcel(month,year){
   // جمع البيانات
   var allBranches=[];
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch;}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
       allBranches.push({emp:emp,branch:b,bid:b.branchId||''});
     });
   });
