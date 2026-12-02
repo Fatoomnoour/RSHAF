@@ -228,7 +228,7 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
     <button class="bbtn" onclick="go('pg-home')">&#8592;</button>
     <span class="btitle">المهام اليومية</span>
     <div style="display:flex;gap:6px;">
-      <select id="tasks-emp-sel" onchange="renderTasks()" style="border:1px solid #E5E5EA;border-radius:7px;padding:5px 10px;font-size:12px;background:#F2F2F7;outline:none;max-width:120px;"></select>
+      <select id="tasks-emp-sel" onchange="renderTasksAdmin(document.getElementById('tasks-body'))" style="border:1px solid #E5E5EA;border-radius:7px;padding:5px 10px;font-size:12px;background:#F2F2F7;outline:none;max-width:120px;"></select>
     </div>
   </div>
   <div class="body" id="tasks-body"><div class="load-st">جاري التحميل...</div></div>
@@ -7370,8 +7370,10 @@ async function saveBonusManual(bid,bname,month,year){
     gmapPos:parseInt(document.getElementById('bm-gpos').value)||0,
     excelNeg:parseInt(document.getElementById('bm-eneg').value)||0,
     excelPos:parseInt(document.getElementById('bm-epos').value)||0,
-    productNeg:parseInt(document.getElementById('bm-pneg').value)||0,
   };
+  // شكاوى المنتج تأتي من ملف الإكسل فقط — تُحفظ في الحقل إن وُجد في النموذج، وإلا تبقى القيمة السابقة
+  var pneg=document.getElementById('bm-pneg');
+  if(pneg)upd.productNeg=parseInt(pneg.value)||0;
   await _saveBonusData(bid,bname,month,year,upd);
   closeM();renderBonusResults();
 }
@@ -8771,7 +8773,7 @@ async function saveNewBranch(){
   await fbUp('employees',supId,{branches:branches});
   emp.branches=branches;
   closeM();
-  var body=document.getElementById('branch-rate-body');
+  var body=document.getElementById('branch-eval-body');
   if(body)renderAdminBranchEvals(body);
   alert('✓ تم إضافة فرع: '+name);
 }
@@ -8816,7 +8818,7 @@ async function saveTransferBranch(){
   await fbUp('employees',newSupId,{branches:newBranches});
   oldEmp.branches=oldBranches;newEmp.branches=newBranches;
   closeM();
-  var body=document.getElementById('branch-rate-body');
+  var body=document.getElementById('branch-eval-body');
   if(body)renderAdminBranchEvals(body);
   alert('✓ تم نقل '+branch.name+' إلى '+newEmp.name);
 }
@@ -8865,7 +8867,7 @@ async function saveBranchEvalTarget(){
   await fbUp('employees',empId,{branches:branches});
   emp.branches=branches;
   closeM();
-  var body=document.getElementById('branch-rate-body');if(body)renderAdminBranchEvals(body);
+  var body=document.getElementById('branch-eval-body');if(body)renderAdminBranchEvals(body);
   alert('✓ تم حفظ إعدادات '+name);
 }
 
