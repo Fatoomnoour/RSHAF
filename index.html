@@ -948,7 +948,6 @@ function renderSupHome(){
   extraIds.forEach(function(eid){if(!showMods.find(function(m){return m.id===eid;})){var m=MODS.find(function(x){return x.id===eid;});if(m)showMods.unshift(m);}});
   var h='<div class="greet"><div class="gname">مرحباً، '+emp.name+'</div>'+
     '<div class="gsub">'+mySubs.length+' موظف فرعي'+(onLeaveCnt?' · '+onLeaveCnt+' بإجازة':'')+'</div></div>';
-  h+='<div id="sup-exp"></div>'; // تنتهي خلال 30 يوماً
   h+='<div class="mgrid">';
   showMods.forEach(function(m){
     h+='<div class="mcard"'+(m.id==="tasks"||m.id==="whatsapp"||m.id==="issues"||m.id==="licenses"||m.id==="requests"?' data-sec="'+m.id+'"':'')+' onclick="supModById(\''+m.id+'\')">'+
@@ -962,7 +961,6 @@ function renderSupHome(){
   body.innerHTML=h;
   // أعد رسم الإشعارات بعد بناء الصفحة
   setTimeout(renderBadges,50);
-  renderSupExpiring();
 }
 
 function supModById(id){
@@ -8912,15 +8910,7 @@ async function loadBadges(){
   renderBadges();
 }
 
-function _paintReqCard(){
-  var n=window._reqUnseenCnt||0;
-  document.querySelectorAll('.mcard[data-sec="requests"]').forEach(function(card){
-    card.style.background=n?'#FEE2E2':'';card.style.borderColor=n?'#DC2626':'';card.style.borderWidth=n?'2px':'';
-    card.title=n?n+' طلب لم يُكتب عليه «تم الاطلاع»':'';
-  });
-}
 function renderBadges(){
-  setTimeout(_paintReqCard,0);
   ['tasks','whatsapp','issues','licenses','requests'].forEach(function(sec){
     var cnt=_badges[sec]||0;
     document.querySelectorAll('.mcard[data-sec="'+sec+'"]').forEach(function(card){
@@ -9758,7 +9748,7 @@ var REQ_ST={
   pending:    {n:'بانتظار الموافقة', c:'#D97706', bg:'#FFFBEB', open:1},
   needs_info: {n:'يحتاج توضيح',      c:'#7C3AED', bg:'#F5F3FF', open:1},
   in_progress:{n:'قيد التنفيذ',       c:'#2563EB', bg:'#EFF6FF', open:1},
-  done:       {n:'تم التنفيذ — بانتظار التأكيد', c:'#0D9488', bg:'#F0FDFA', open:0},
+  done:       {n:'منجز — بانتظار التأكيد', c:'#0D9488', bg:'#F0FDFA', open:0},
   closed:     {n:'مغلق',              c:'#16A34A', bg:'#F0FDF4', open:0},
   rejected:   {n:'مرفوض',             c:'#DC2626', bg:'#FEF2F2', open:0},
   cancelled:  {n:'ملغي',              c:'#8E8E93', bg:'#F2F2F7', open:0}
@@ -9824,22 +9814,6 @@ function _reqWhoName(who){
 }
 function _reqLevel(id){return (_reqCfg.levels||[]).find(function(l){return l.id===id;});}
 function _reqType(id){return (_reqCfg.types||[]).find(function(t){return t.id===id;});}
-// مسار المستوى بالأسهم: رافع الطلب ⬅ المعتمد(ون) ⬅ المنفّذ
-function _reqFlowHtml(approvers,execName,requester,extra){
-  var chip=function(ic,lbl,name,bg,c){return '<span style="display:inline-flex;flex-direction:column;align-items:center;padding:5px 9px;border-radius:9px;background:'+bg+';color:'+c+';min-width:62px;">'+
-    '<span style="font-size:9px;opacity:.8;">'+ic+' '+lbl+'</span><b style="font-size:11px;white-space:nowrap;">'+esc(name)+'</b></span>';};
-  var arrow='<span style="font-size:16px;color:#8E8E93;font-weight:900;">⬅</span>';
-  var h='<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;">';
-  h+=chip('📝','رافع الطلب',requester||'المشرف','#F2F2F7','#3A3A3C');
-  (approvers||[]).forEach(function(a,i){h+=arrow+chip('✅','اعتماد'+(approvers.length>1?' '+(i+1):''),a,'#FFFBEB','#92400E');});
-  h+=arrow+chip('🔧','المنفّذ',execName,'#ECFDF5','#065F46');
-  if(extra)h+='<span style="font-size:10px;color:#636366;margin-inline-start:4px;">'+extra+'</span>';
-  return h+'</div>';
-}
-function _reqLevelFlow(l){
-  if(!l)return '';
-  return _reqFlowHtml((l.steps||[]).map(_reqWhoName),_reqWhoName(l.executor),'',(l.steps||[]).length?'':'مباشرة')+(l.maxCost>0?'<div style="font-size:10px;color:#8E8E93;margin-top:4px;">حتى '+_fmtNum(l.maxCost)+' ريال</div>':'');
-}
 function _reqLevelDesc(l){
   if(!l)return '';
   var s=(l.steps||[]).length?('موافقة: '+l.steps.map(_reqWhoName).join(' ← ')+' ← ثم يوصل لـ '):'يوصل مباشرة لـ ';
@@ -9964,7 +9938,6 @@ async function loadReqBadge(){
     await _reqLoad();
     var me=_reqMe();
     _badges.requests=_reqList.filter(function(r){return _reqNeedsMe(r,me);}).length;
-    window._reqUnseenCnt=_reqList.filter(function(r){return _reqUnseen(r,me);}).length;
     renderBadges();
   }catch(e){console.warn('req badge',e);}
 }
@@ -10165,16 +10138,7 @@ function openNewRequest(pre){
   brs.forEach(function(b){h+='<option value="'+esc(b.id)+'"'+(pre.branchId===b.id?' selected':'')+'>'+esc(b.name)+'</option>';});
   h+='<option value=""'+(pre.branchId===''?' selected':'')+'>عام (غير مرتبط بفرع)</option></select>';
   h+='<div id="rq-lic-wrap" style="display:none;"><label class="flbl">الرخصة / الوثيقة</label><select class="finp" id="rq-lic" onchange="_reqLicTitle()">';
-  h+='<optgroup label="أوراق الفرع">';
   LICENSE_FIELDS.forEach(function(f){h+='<option value="'+f.key+'"'+(pre.licenseKey===f.key?' selected':'')+'>'+f.label+'</option>';});
-  h+='</optgroup>';
-  var _cs=_reqMySubs();
-  if(_cs.length){
-    h+='<optgroup label="الشهادات الصحية">';
-    _cs.forEach(function(sb){REQ_CERTS.forEach(function(c){var v=c.code+':'+sb.id,dl=certDaysLeft(sb[c.field]);
-      h+='<option value="'+esc(v)+'"'+(pre.cert===v?' selected':'')+'>'+c.label+' — '+esc(sb.name)+(dl!==null&&dl<=30?(dl<0?' (منتهية)':' ('+dl+' يوم)'):'')+'</option>';});});
-    h+='</optgroup>';
-  }
   h+='<option value="'+REQ_LIC_OTHER+'">وثيقة أخرى</option></select></div>';
   h+='<label class="flbl">العنوان</label><input class="finp" id="rq-title" maxlength="80" placeholder="مثال: مكيف الشباك ما يبرد" value="'+esc(pre.title||'')+'"/>';
   h+='<label class="flbl">التفاصيل</label><textarea class="finp" id="rq-desc" rows="3" placeholder="اشرح المشكلة أو المطلوب">'+esc(pre.desc||'')+'</textarea>';
@@ -10211,8 +10175,8 @@ function _reqTypeChanged(){
 function _reqLicTitle(onlyIfEmpty){
   var ti=document.getElementById('rq-title'),sel=document.getElementById('rq-lic');if(!ti||!sel)return;
   if(onlyIfEmpty&&ti.value.trim())return;
-  var f=LICENSE_FIELDS.find(function(x){return x.key===sel.value;}),c=_reqCertOf(sel.value);
-  if(f)ti.value='تجديد '+f.label;else if(c)ti.value='تجديد '+c.label+' — '+c.subName;else if(!onlyIfEmpty)ti.value='';
+  var f=LICENSE_FIELDS.find(function(x){return x.key===sel.value;});
+  if(f)ti.value='تجديد '+f.label;else if(!onlyIfEmpty)ti.value='';
 }
 function _reqRoutePreview(){
   var box=document.getElementById('rq-route');if(!box)return;
@@ -10220,34 +10184,11 @@ function _reqRoutePreview(){
   var cost=parseFloat((document.getElementById('rq-cost')||{}).value)||0;
   var lid=_reqLevelForCost(t.level,cost);
   var rt=_reqBuildRoute(lid,(document.getElementById('rq-branch')||{}).value||'',_reqMe());
-  var s='<div style="margin-bottom:6px;">🧭 <b>'+esc(rt.level.name)+'</b>'+(lid!==t.level?' <span style="color:#D97706;">(صُعِّد بسبب التكلفة)</span>':'')+'</div>';
-  s+=_reqFlowHtml(rt.chain.map(function(c){return c.name;}),rt.executor.name,_reqMeName(),rt.chain.length?'':'مباشرة');
+  var s='🧭 <b>'+esc(rt.level.name)+'</b>: ';
+  s+=rt.chain.length?('موافقة '+rt.chain.map(function(c){return esc(c.name);}).join(' ← ')+' ← ثم يوصل لـ '):'يوصل مباشرة لـ ';
+  s+='<b>'+esc(rt.executor.name)+'</b>';
+  if(lid!==t.level)s+=' <span style="color:#D97706;">(صُعِّد بسبب التكلفة)</span>';
   box.innerHTML=s;
-}
-// إنشاء طلب (من النموذج أو من زر «رفع» السريع)
-async function _reqCreate(o){
-  await _reqLoad(true);
-  var t=o.t,levelId=_reqLevelForCost(t.level,o.cost||0);
-  var rt=_reqBuildRoute(levelId,o.branchId||'',_reqMe());
-  var br=_reqBranchInfo(o.branchId);
-  var no=_reqList.reduce(function(m,r){return Math.max(m,parseInt(r.no)||0);},0)+1;
-  var now=new Date().toISOString(),c=_reqCertOf(o.lic);
-  var r={
-    no:no,typeId:t.id,typeName:t.name,typeIcon:t.icon,
-    branchId:o.branchId||'',branchName:br?br.name:(o.branchId?(_reqMyBranches().find(function(b){return b.id===o.branchId;})||{}).name||'':''),
-    title:o.title,desc:o.desc||'',priority:o.pri||'normal',estCost:o.cost||0,neededBy:o.need||'',
-    licenseKey:(!o.lic||o.lic===REQ_LIC_OTHER||c)?'':o.lic,
-    certSubId:c?c.subId:'',certField:c?c.field:'',certLabel:c?c.label:'',certSubName:c?c.subName:'',
-    levelId:rt.level.id,levelName:rt.level.name,chain:rt.chain,step:0,executor:rt.executor,
-    status:rt.chain.length?'pending':'in_progress',execAt:rt.chain.length?'':now,
-    requesterId:_reqMe(),requesterName:_reqMeName(),
-    createdAt:now,updatedAt:now,date:bizDate(),photoCount:(o.photos||[]).length,
-    actualCost:0,doneNote:'',doneAt:'',closedAt:''
-  };
-  r.log=[{at:now,by:_reqMe(),byName:_reqMeName(),act:'إنشاء الطلب'+(o.quick?' (رفع سريع)':''),note:rt.chain.length?('بانتظار موافقة '+rt.chain[0].name):('أُرسل مباشرة إلى '+rt.executor.name)}];
-  var res=await fbAdd('requests',r);
-  r.id=res&&res.name?res.name.split('/').pop():'';
-  return{r:r,next:rt.chain.length?rt.chain[0].who:rt.executor.who};
 }
 async function submitRequest(){
   var typeId=document.getElementById('rq-type').value;
@@ -10263,76 +10204,31 @@ async function submitRequest(){
   if(!title){alert('اكتب عنوان الطلب');return;}
   var btn=document.getElementById('fok');btn.disabled=true;btn.textContent='جاري الإرسال...';
   try{
-    var x=await _reqCreate({t:t,title:title,desc:desc,branchId:branchId,pri:pri,cost:cost,need:need,lic:lic,photos:_reqNewPhotos});
-    if(x.r.id&&_reqNewPhotos.length){btn.textContent='جاري رفع الصور...';await _reqSavePhotos(x.r.id,_reqNewPhotos,'before');}
+    await _reqLoad(true);
+    var levelId=_reqLevelForCost(t.level,cost);
+    var rt=_reqBuildRoute(levelId,branchId,_reqMe());
+    var br=_reqBranchInfo(branchId);
+    var no=_reqList.reduce(function(m,r){return Math.max(m,parseInt(r.no)||0);},0)+1;
+    var now=new Date().toISOString();
+    var r={
+      no:no,typeId:t.id,typeName:t.name,typeIcon:t.icon,
+      branchId:branchId,branchName:br?br.name:(branchId?(_reqMyBranches().find(function(b){return b.id===branchId;})||{}).name||'':''),
+      title:title,desc:desc,priority:pri,estCost:cost,neededBy:need,licenseKey:lic===REQ_LIC_OTHER?'':lic,
+      levelId:rt.level.id,levelName:rt.level.name,chain:rt.chain,step:0,executor:rt.executor,
+      status:rt.chain.length?'pending':'in_progress',
+      requesterId:_reqMe(),requesterName:_reqMeName(),
+      createdAt:now,updatedAt:now,date:bizDate(),photoCount:_reqNewPhotos.length,
+      actualCost:0,doneNote:'',doneAt:'',closedAt:''
+    };
+    r.log=[{at:now,by:_reqMe(),byName:_reqMeName(),act:'إنشاء الطلب',note:rt.chain.length?('بانتظار موافقة '+rt.chain[0].name):('أُرسل مباشرة إلى '+rt.executor.name)}];
+    var res=await fbAdd('requests',r);
+    var id=res&&res.name?res.name.split('/').pop():'';
+    if(id&&_reqNewPhotos.length){btn.textContent='جاري رفع الصور...';await _reqSavePhotos(id,_reqNewPhotos,'before');}
     closeM();
     _reqAfterChange();
-    _reqOfferWA(x.r,x.next,'✓ تم إرسال الطلب #'+x.r.no);
+    var nxt=rt.chain.length?rt.chain[0].who:rt.executor.who;
+    _reqOfferWA(r,nxt,'✓ تم إرسال الطلب #'+no);
   }catch(e){btn.disabled=false;btn.textContent='إعادة المحاولة';throw e;}
-}
-
-// ══ الشهادات الصحية في الطلبات + «تنتهي قريباً» في صفحة المشرف ══
-var REQ_CERTS=[{code:'hc',field:'healthCertExpiry',label:'الشهادة الصحية'},{code:'he',field:'healthEduExpiry',label:'التثقيف الصحي'}];
-function _reqMySubs(){
-  var me=curUser;
-  return (subs||[]).filter(function(sb){return !sb.isLabEmp&&(_reqIsAdmin()||!me||supType(me)==='quality'||sb.supervisorId===me.id);});
-}
-function _reqCertOf(v){
-  var m=/^(hc|he):(.+)$/.exec(v||'');if(!m)return null;
-  var c=REQ_CERTS.find(function(x){return x.code===m[1];}),sb=(subs||[]).find(function(x){return x.id===m[2];});
-  return c?{subId:m[2],field:c.field,label:c.label,subName:sb?sb.name:''}:null;
-}
-function _reqLicType(){return (_reqCfg&&_reqCfg.types||[]).find(function(t){return t.license;})||null;}
-// العناصر التي ينتهي ما تبقّى لها خلال 30 يوماً (أوراق فروعه + شهادات موظفيه)
-function supExpiringItems(emp,licDocs){
-  var out=[],licMap={};(licDocs||[]).forEach(function(d){licMap[d.branchId]=d;});
-  (emp.branches||[]).forEach(function(b){
-    if(!b||!b.name||b.isLabBranch||b.hiddenFromLic||_isOvCopy(b,emp)||!branchPerm(b,'primary','licenses'))return;
-    var bid=b.branchId||b.name,lic=licMap[bid]||{};
-    LICENSE_FIELDS.forEach(function(f){var d=certDaysLeft(lic[f.key]);if(d!==null&&d<=30)out.push({kind:'lic',key:f.key,branchId:bid,title:'تجديد '+f.label,label:f.label,who:b.name,days:d,date:lic[f.key]});});
-  });
-  (subs||[]).filter(function(sb){return sb.supervisorId===emp.id&&!sb.isLabEmp;}).forEach(function(sb){
-    REQ_CERTS.forEach(function(c){var d=certDaysLeft(sb[c.field]);if(d!==null&&d<=30)out.push({kind:'cert',key:c.code+':'+sb.id,branchId:'',title:'تجديد '+c.label+' — '+sb.name,label:c.label,who:sb.name,days:d,date:sb[c.field]});});
-  });
-  return out.sort(function(a,b){return a.days-b.days;});
-}
-function _reqOpenForItem(it){
-  return (window._reqList||[]).find(function(r){
-    var live=REQ_ST[r.status]&&(REQ_ST[r.status].open||r.status==='done');if(!live)return false;
-    if(it.kind==='lic')return r.branchId===it.branchId&&r.licenseKey===it.key;
-    var c=_reqCertOf(it.key);return c&&r.certSubId===c.subId&&r.certField===c.field;
-  })||null;
-}
-async function renderSupExpiring(){
-  var box=document.getElementById('sup-exp');if(!box||!curUser)return;
-  try{
-    var docs=await fbGet('branchLicenses');await _reqLoad();
-    var items=supExpiringItems(curUser,docs);
-    if(!items.length){box.innerHTML='';return;}
-    var h='<div style="'+RED_BOX+'border-radius:13px;padding:12px;margin:0 0 12px;">';
-    h+='<div style="font-size:13px;font-weight:800;color:#B91C1C;margin-bottom:8px;">⚠️ تنتهي خلال 30 يوماً ('+items.length+')</div>';
-    items.forEach(function(it,i){
-      var open=_reqOpenForItem(it),st=open?(REQ_ST[open.status]||{}):null;
-      h+='<div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:10px;padding:9px 10px;margin-bottom:6px;">'+
-        '<span style="font-size:18px;">'+(it.kind==='lic'?'📄':'🩺')+'</span>'+
-        '<div style="flex:1;min-width:0;"><div style="font-size:12px;font-weight:700;">'+esc(it.label)+' — '+esc(it.who)+'</div>'+
-        '<div style="font-size:10px;color:#DC2626;font-weight:600;">'+(it.days<0?'منتهية منذ '+(-it.days)+' يوم':it.days===0?'تنتهي اليوم':'تنتهي خلال '+it.days+' يوم')+' · '+esc(it.date||'')+'</div></div>'+
-        (open?'<button onclick="openRequest(\''+open.id+'\')" style="padding:6px 10px;background:'+(st.bg||'#F2F2F7')+';color:'+(st.c||'#636366')+';border:none;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">#'+open.no+' '+(st.n||'')+'</button>'
-          :'<button data-i="'+i+'" onclick="supRaiseExpiring(this)" style="padding:7px 14px;background:#DC2626;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;">رفع</button>')+
-        '</div>';
-    });
-    box.innerHTML=h+'</div>';
-    window._supExpItems=items;
-  }catch(e){console.warn('expiring',e);}
-}
-async function supRaiseExpiring(el){
-  var it=(window._supExpItems||[])[parseInt(el.getAttribute('data-i'))];if(!it)return;
-  var t=_reqLicType()||(_reqCfg&&_reqCfg.types[0]);if(!t){alert('لا يوجد نوع طلب للأوراق الحكومية — أضفه من الإعدادات');return;}
-  el.disabled=true;el.textContent='جاري...';
-  var x=await _reqCreate({t:t,title:it.title,desc:'رُفع تلقائياً: '+it.label+' — '+it.who+' (تاريخ الانتهاء '+(it.date||'')+')',branchId:it.branchId,
-    pri:it.days<0?'urgent':'high',need:it.date&&it.days>=0?it.date:'',lic:it.key,quick:true});
-  loadReqBadge();renderSupExpiring();
-  _reqOfferWA(x.r,x.next,'✓ تم رفع الطلب #'+x.r.no);
 }
 function _reqAfterChange(){
   loadReqBadge();
@@ -10390,9 +10286,8 @@ async function openRequest(id){
   if(r.desc)h+='<div style="font-size:13px;color:#3A3A3C;white-space:pre-wrap;margin-bottom:10px;">'+esc(r.desc)+'</div>';
   h+='<div class="infosec">';
   h+=_reqRow('🏪','الفرع',r.branchName||'عام');
-  h+=_reqRow('🏷️','النوع',(r.typeName||'')+(r.licenseKey?' — '+((LICENSE_FIELDS.find(function(f){return f.key===r.licenseKey;})||{}).label||''):'')+(r.certSubId?' — '+(r.certLabel||'')+' ('+(r.certSubName||'')+')':''));
+  h+=_reqRow('🏷️','النوع',(r.typeName||'')+(r.licenseKey?' — '+((LICENSE_FIELDS.find(function(f){return f.key===r.licenseKey;})||{}).label||''):''));
   h+=_reqRow('⚡','الأولوية',(REQ_PRI[r.priority]||{}).n||'');
-  h+=_reqTimelineHtml(r);
   h+=_reqRow('👤','رافع الطلب',(r.requesterName||'')+' · '+_reqFmtDT(r.createdAt));
   if(r.estCost)h+=_reqRow('💵','التكلفة التقديرية',_fmtNum(r.estCost)+' ر.س');
   if(r.neededBy)h+=_reqRow('📅','مطلوب قبل',r.neededBy);
@@ -10451,10 +10346,7 @@ function _reqActionsHtml(r,me,admin){
   }
   if(r.status==='needs_info'&&(isReq||admin))b.push(_reqBtn('📝 إرسال التوضيح','reqAct(\'reply\')','#5046E5'));
   if(r.status==='in_progress'&&(isCur||admin)){
-    // مراحل المنفّذ بالترتيب: تم الاطلاع ← جاري التنفيذ ← تم التنفيذ
-    if(!r.seenAt)b.push(_reqBtn('👁️ تم الاطلاع'+onBehalf,'reqStage(\'seen\')','#2563EB'));
-    else if(!r.workAt)b.push(_reqBtn('🔨 جاري التنفيذ'+onBehalf,'reqStage(\'work\')','#D97706'));
-    else b.push(_reqBtn('✅ تم التنفيذ'+onBehalf,'reqAct(\'done\')','#0D9488'));
+    b.push(_reqBtn('✅ تم الإنجاز'+onBehalf,'reqAct(\'done\')','#0D9488'));
     b.push(_reqBtn('❓ طلب توضيح','reqAct(\'info\')','#7C3AED'));
   }
   if(r.status==='done'&&(isReq||admin)){
@@ -10480,48 +10372,6 @@ function _reqActionsHtml(r,me,admin){
   return h;
 }
 
-// ── مراحل التنفيذ ومدة كل مرحلة ──
-async function reqStage(stage){
-  var r=_reqList.find(function(x){return x.id===window._reqOpenId;});if(!r)return;
-  await _reqLoad(true);
-  var f=_reqList.find(function(x){return x.id===r.id;});
-  if(!f||f.status!=='in_progress'){alert('تم تحديث الطلب — راجع حالته');openRequest(r.id);return;}
-  var now=new Date().toISOString(),upd={updatedAt:now};
-  var behalf=_reqIsAdmin()&&_reqCurrentWho(f)!==_reqMe()?' (بالنيابة)':'';
-  if(stage==='seen'){if(f.seenAt)return openRequest(f.id);upd.seenAt=now;if(!f.execAt)upd.execAt=_reqExecAt(f);upd.log=_reqLog(f,'تم الاطلاع'+behalf,'');}
-  else{if(!f.seenAt)upd.seenAt=now;upd.workAt=now;upd.log=_reqLog(f,'جاري التنفيذ'+behalf,'');}
-  await fbUp('requests',f.id,upd);Object.assign(f,upd);
-  _reqAfterChange();openRequest(f.id);
-}
-// وقت وصول الطلب للمنفّذ (للطلبات القديمة: آخر موافقة أو وقت الإنشاء)
-function _reqExecAt(r){
-  if(r.execAt)return r.execAt;
-  var ch=(r.chain||[]).filter(function(c){return c.at;}).map(function(c){return c.at;}).sort();
-  return ch.length?ch[ch.length-1]:(r.createdAt||'');
-}
-function _reqDur(a,b){
-  var ms=new Date(b)-new Date(a);if(!(ms>=0))return '';
-  var m=Math.round(ms/60000);if(m<1)return 'فوري';
-  if(m<60)return m+' د';
-  var h=Math.floor(m/60);if(h<24)return h+' س'+(m%60?' '+(m%60)+' د':'');
-  var d=Math.floor(h/24);return d+' ي'+(h%24?' '+(h%24)+' س':'');
-}
-function _reqTimelineHtml(r){
-  if(['rejected','cancelled'].indexOf(r.status)!==-1)return '';
-  var st=[{n:'الإنشاء',t:r.createdAt}];
-  if((r.chain||[]).length)st.push({n:'وصل للمنفّذ',t:(r.status==='pending'||r.status==='needs_info')&&!r.execAt?'':_reqExecAt(r)});
-  st.push({n:'تم الاطلاع',t:r.seenAt||''},{n:'جاري التنفيذ',t:r.workAt||''},{n:'تم التنفيذ',t:r.doneAt||''});
-  var h='<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:#F9F9FB;border-radius:11px;padding:10px;margin-bottom:10px;font-size:11px;">';
-  st.forEach(function(x,i){
-    if(i){var prev=st[i-1];h+='<span style="color:#8E8E93;font-size:10px;white-space:nowrap;">'+(prev.t&&x.t?'◀ '+_reqDur(prev.t,x.t)+' ◀':'◀')+'</span>';}
-    h+='<span style="padding:4px 8px;border-radius:7px;font-weight:700;white-space:nowrap;'+(x.t?'background:#ECFDF5;color:#065F46;':'background:#F2F2F7;color:#AEAEB2;')+'">'+x.n+'</span>';
-  });
-  if(r.doneAt)h+='<span style="margin-inline-start:6px;font-weight:800;color:#0D9488;white-space:nowrap;">⏱️ الإجمالي '+_reqDur(r.createdAt,r.doneAt)+'</span>';
-  return h+'</div>';
-}
-// طلب وصل للمنفّذ ولم يُكتب عليه «تم الاطلاع»
-function _reqUnseen(r,me){return r.status==='in_progress'&&!r.seenAt&&(_reqIsAdmin()||(r.executor&&r.executor.who===me));}
-
 // ── نافذة الإجراء (ملاحظة/تكلفة/صور) ──
 function reqAct(act){
   var r=_reqList.find(function(x){return x.id===window._reqOpenId;});if(!r)return;
@@ -10532,7 +10382,6 @@ function reqAct(act){
   h+='<div style="font-size:12px;color:#636366;text-align:center;margin-bottom:12px;">'+esc(r.title||'')+'</div>';
   if(act==='done'){
     h+='<label class="flbl">التكلفة الفعلية (ريال)</label><input class="finp" id="ra-cost" type="number" min="0" inputmode="decimal" value="'+(r.actualCost||'')+'"/>';
-    if(r.certSubId)h+='<label class="flbl">تاريخ الانتهاء الجديد لـ'+esc(r.certLabel||'')+' — '+esc(r.certSubName||'')+' (يُحدَّث في بيانات الموظف تلقائياً)</label><input class="finp" id="ra-cert" type="date"/>';
     if(r.licenseKey&&r.branchId){
       var f=LICENSE_FIELDS.find(function(x){return x.key===r.licenseKey;});
       if(f)h+='<label class="flbl">تاريخ الانتهاء الجديد لـ'+f.label+' (يُحدَّث في التراخيص تلقائياً)</label><input class="finp" id="ra-lic" type="date"/>';
@@ -10562,7 +10411,7 @@ async function reqActSave(act){
       var s=r.step||0;chain[s].status='approved';chain[s].at=now;chain[s].note=note;chain[s].by=me;
       upd.chain=chain;
       if(s+1<chain.length){upd.step=s+1;upd.status='pending';next=chain[s+1].who;}
-      else{upd.status='in_progress';upd.execAt=now;next=r.executor.who;}
+      else{upd.status='in_progress';next=r.executor.who;}
       upd.log=_reqLog(r,'موافقة'+behalf,note);msg='✓ تمت الموافقة';
     } else if(act==='reject'){
       var ch2=(r.chain||[]).map(function(c){return Object.assign({},c);});
@@ -10575,15 +10424,12 @@ async function reqActSave(act){
       next=upd.status==='pending'?((r.chain||[])[r.step||0]||{}).who:r.executor.who;msg='✓ تم إرسال التوضيح';
       if(_reqActPhotos.length)upd.photoCount=(parseInt(r.photoCount)||0)+_reqActPhotos.length;
     } else if(act==='done'){
-      upd.status='done';upd.doneAt=now;upd.doneNote=note;
-      if(!r.seenAt)upd.seenAt=now;if(!r.workAt)upd.workAt=r.seenAt||now;if(!r.execAt)upd.execAt=_reqExecAt(r);upd.actualCost=parseFloat((document.getElementById('ra-cost')||{}).value)||0;
+      upd.status='done';upd.doneAt=now;upd.doneNote=note;upd.actualCost=parseFloat((document.getElementById('ra-cost')||{}).value)||0;
       var licD=(document.getElementById('ra-lic')||{}).value||'';
       if(licD){await _reqUpdateLicense(r.branchId,r.licenseKey,licD);upd.newLicenseDate=licD;}
-      var certD=(document.getElementById('ra-cert')||{}).value||'';
-      if(certD&&r.certSubId&&r.certField){var cu={};cu[r.certField]=certD;await fbUp('subEmployees',r.certSubId,cu);var cs=(subs||[]).find(function(x){return x.id===r.certSubId;});if(cs)cs[r.certField]=certD;upd.newCertDate=certD;licD=licD||certD;}
       if(_reqActPhotos.length)upd.afterPhotoCount=(parseInt(r.afterPhotoCount)||0)+_reqActPhotos.length;
-      upd.log=_reqLog(r,'تم التنفيذ'+behalf,note+(upd.actualCost?(note?'\n':'')+'التكلفة: '+upd.actualCost+' ر.س':'')+(licD?'\nتاريخ الرخصة الجديد: '+licD:''));
-      next=r.requesterId;msg='✓ تم التنفيذ — بانتظار تأكيد رافع الطلب';
+      upd.log=_reqLog(r,'تم الإنجاز'+behalf,note+(upd.actualCost?(note?'\n':'')+'التكلفة: '+upd.actualCost+' ر.س':'')+(licD?'\nتاريخ الرخصة الجديد: '+licD:''));
+      next=r.requesterId;msg='✓ تم تسجيل الإنجاز — بانتظار تأكيد رافع الطلب';
     } else if(act==='close'){
       upd.status='closed';upd.closedAt=now;upd.log=_reqLog(r,'تأكيد وإغلاق',note);msg='✓ تم إغلاق الطلب';
     } else if(act==='reopen'){
@@ -10615,7 +10461,7 @@ function reqChangeLevel(){
   h+='<div style="font-size:11px;color:#636366;margin-bottom:10px;text-align:center;">يُعاد بناء مسار الموافقات من البداية حسب المستوى الجديد</div>';
   _reqCfg.levels.forEach(function(l){
     h+='<div onclick="reqChangeLevelSave(\''+l.id+'\')" style="cursor:pointer;padding:10px 12px;border:1.5px solid '+(l.id===r.levelId?'#5046E5':'#E5E5EA')+';border-radius:10px;margin-bottom:7px;">'+
-      '<div style="font-size:13px;font-weight:700;color:'+l.color+';">'+esc(l.name)+(l.id===r.levelId?' (الحالي)':'')+'</div><div style="margin-top:5px;">'+_reqLevelFlow(l)+'</div></div>';
+      '<div style="font-size:13px;font-weight:700;color:'+l.color+';">'+esc(l.name)+(l.id===r.levelId?' (الحالي)':'')+'</div><div style="font-size:11px;color:#636366;margin-top:2px;">'+esc(_reqLevelDesc(l))+'</div></div>';
   });
   h+='<button class="fcancel" style="width:100%;" onclick="openRequest(\''+r.id+'\')">رجوع</button>';
   showM(h);
@@ -10681,7 +10527,7 @@ function _setReqsHtml(){
     if(i>0)h+='<button onclick="_reqMoveLevel('+i+',-1)" style="padding:4px 8px;background:#F2F2F7;border:none;border-radius:7px;font-size:11px;cursor:pointer;">▲</button>';
     if(i<_reqCfg.levels.length-1)h+='<button onclick="_reqMoveLevel('+i+',1)" style="padding:4px 8px;background:#F2F2F7;border:none;border-radius:7px;font-size:11px;cursor:pointer;">▼</button>';
     h+='<button onclick="_reqEditLevel(\''+l.id+'\')" style="padding:4px 10px;background:#EEF0FF;color:#5046E5;border:none;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;">تعديل</button></div></div>';
-    h+='<div style="margin-top:7px;">'+_reqLevelFlow(l)+'</div>';
+    h+='<div style="font-size:12px;color:#3A3A3C;margin-top:5px;">'+esc(_reqLevelDesc(l))+'</div>';
     h+='<div style="font-size:10px;color:#8E8E93;margin-top:4px;">'+(used.length?'الأنواع: '+esc(used.join('، ')):'لا يوجد نوع مرتبط')+'</div></div>';
   });
   h+='<button class="addbtn" onclick="_reqEditLevel(\'\')">+ إضافة مستوى</button>';
@@ -10728,7 +10574,7 @@ function _reqRenderLevelModal(){
   h+='<button class="addbtn" style="margin-bottom:11px;" onclick="window._lvlDraft.steps.push(\'admin\');_reqRenderLevelModal();">+ إضافة موافقة</button>';
   h+='<label class="flbl">بعد الموافقات يوصل الطلب إلى (المنفّذ)</label><select class="finp" onchange="window._lvlDraft.executor=this.value">'+_reqWhoOptions(d.executor,true)+'</select>';
   h+='<label class="flbl">حد التكلفة (اختياري) — إذا تجاوزه الطلب يُصعَّد للمستوى اللي بعده. 0 = بدون حد</label><input class="finp" type="number" min="0" value="'+(d.maxCost||0)+'" oninput="window._lvlDraft.maxCost=parseFloat(this.value)||0"/>';
-  h+='<div style="background:#F5F5FF;border-radius:9px;padding:8px 10px;margin-bottom:8px;">'+_reqLevelFlow(d)+'</div>';
+  h+='<div style="font-size:11px;color:#3730A3;background:#F5F5FF;border-radius:9px;padding:8px 10px;margin-bottom:8px;">'+esc(_reqLevelDesc(d))+'</div>';
   h+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" id="fok" onclick="_reqSaveLevel()">حفظ</button></div>';
   if(!d._new)h+='<button class="dbtn" onclick="_reqDeleteLevel()">حذف المستوى</button>';
   showM(h);
