@@ -1894,7 +1894,7 @@ function getBranchesForEmp(emp, from, to){
   return out;
 }
 
-// الفروع الرقابية للمشرف: زيارات فقط، بهدف أسبوعي خاص (ovTargetMorning/ovTargetEvening) يدخل في تقييم زياراته
+// فروع مدير التشغيل للمشرف: زيارات فقط، بهدف أسبوعي خاص (ovTargetMorning/ovTargetEvening) يدخل في تقييم زياراته
 function getOversightBranches(emp,from,to){
   var out=[];if(!emp||!(from instanceof Date)||!(to instanceof Date)||isNaN(from)||isNaN(to))return out;
   var s=new Date(from.getFullYear(),from.getMonth(),from.getDate()),e=_fmt(to);
@@ -1914,11 +1914,11 @@ function getOversightBranches(emp,from,to){
   return out;
 }
 function _branchNameById(id){var en=_allBranchEntries().find(function(x){return x.b.branchId&&x.b.branchId===id;});return en?en.b.name:'—';}
-// قسم «الفروع الرقابية» في صفحة الزيارات الأسبوعية (للمشرف وللأدمن)
+// قسم «فروع مدير التشغيل» في صفحة الزيارات الأسبوعية (للمشرف وللأدمن)
 function ovBranchesSectionHtml(emp,wkSat,wkFri,isAdmin){
   var ov=getOversightBranches(emp,wkSat,wkFri);if(!ov.length)return '';
   var s=_fmt(wkSat),e=_fmt(wkFri);
-  var h='<div class="sechd">'+(supType(emp)==='quality'?'🔍 فروع الجودة — زيارات':'👁️ فروع رقابية — زيارة فقط')+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">';
+  var h='<div class="sechd">'+(supType(emp)==='quality'?'🔍 فروع الجودة — زيارات':'👁️ فروع مدير التشغيل — زيارة فقط')+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">';
   ov.forEach(function(b){
     var bv=(visitsList||[]).filter(function(v){return v.empId===emp.id&&v.branchId===b.branchId&&v.date>=s&&v.date<=e;});
     var mV=bv.filter(function(v){return v.time==='morning';}).length,eV=bv.length-mV;
@@ -1946,7 +1946,7 @@ function calcVisitsRange(emp,from,to,weekKey){
   var vis=(visitsList||[]).filter(function(v){return v.empId===emp.id&&(v.date||'')>=s&&(v.date||'')<=e;});
   var target=0,counted=0,dayBase=0,rows=[];
   brs=brs.filter(function(b){return branchPerm(b,'primary','visits');}); // صلاحية الزيارات موقوفة للأساسي → خارج الهدف
-  brs=brs.concat(getOversightBranches(emp,from,to)); // الفروع الرقابية بهدفها الخاص
+  brs=brs.concat(getOversightBranches(emp,from,to)); // فروع مدير التشغيل بهدفها الخاص
   brs.forEach(function(b){
     var own={};b._days.forEach(function(d){own[d]=1;});
     var bv=vis.filter(function(v){return own[v.date]&&vMatchBranch(v,b.branchId||'',b._idx);});
@@ -6749,7 +6749,7 @@ function _bonusBranchList(){
   });
   return out;
 }
-// المشرف الرقابي على الفرع: المعيَّن رقابياً، أو من عنده نسخة «زيارات فقط» من الفرع
+// مدير التشغيل على الفرع: المعيَّن مدير تشغيل، أو من عنده نسخة «زيارات فقط» من الفرع
 function _bonusOversightOf(item){
   if(item.branch.oversightSupId){var o=emps.find(function(e){return e.id===item.branch.oversightSupId;});if(o)return o;}
   return emps.find(function(o){return o.id!==item.emp.id&&(o.branches||[]).some(function(x){return x&&x.name===item.branch.name&&_isOvCopy(x,o);});})||null;
@@ -6783,9 +6783,9 @@ function bonusCalculatorHtml(list,month,year){
   var h='<div style="background:#fff;border-radius:13px;border:1.5px solid #5046E5;padding:13px;margin-top:14px;">';
   h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><div style="font-size:14px;font-weight:800;">🧮 حاسبة توزيع البونص</div>'+
     '<button onclick="exportBonusCalcPDF('+month+','+year+')" style="padding:7px 12px;background:#DC2626;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">📄 PDF</button></div>';
-  h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:10px;line-height:1.7;">لكل 1000 ريال من مبيعات الفرع × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال (تُقسم بالتساوي)، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. أدخل عدد موظفي كل فرع، وعدد ملاحظات كل مشرف خلال الشهر (كل ملاحظة تخصم '+BONUS_NOTE_DEDUCT+' ريال من نصيبه).</div>';
+  h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:10px;line-height:1.7;">لكل 1000 ريال من مبيعات الفرع × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال (تُقسم بالتساوي)، المشرف '+BONUS_RATES.primary+' ريال، مدير التشغيل '+BONUS_RATES.oversight+' ريال. أدخل عدد موظفي كل فرع، وعدد ملاحظات كل مشرف خلال الشهر (كل ملاحظة تخصم '+BONUS_NOTE_DEDUCT+' ريال من نصيبه).</div>';
   h+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;text-align:center;"><tr>'+
-    ['الفرع','المبيعات','البونص','الموظفون','نصيب الموظفين','للموظف','المشرف','الرقابي'].map(function(x){return '<th style="'+th+'">'+x+'</th>';}).join('')+'</tr>';
+    ['الفرع','المبيعات','البونص','الموظفون','نصيب الموظفين','للموظف','المشرف','مدير التشغيل'].map(function(x){return '<th style="'+th+'">'+x+'</th>';}).join('')+'</tr>';
   var shown=0;
   list.forEach(function(item){
     var sh=calcBonusShares(item,month,year),r=sh.res;
@@ -6793,7 +6793,7 @@ function bonusCalculatorHtml(list,month,year){
     if(!on)return; // الجدول للفروع المستحقة فقط
     shown++;
     add(item.emp,'primary',sh.primary);add(sh.ovEmp,'oversight',sh.oversight);sumEmp+=sh.empPool;
-    h+='<tr style="'+(on?'':'opacity:.5;')+'"><td style="'+td+'text-align:right;font-weight:700;">'+item.branch.name+'<div style="font-size:9px;color:#8E8E93;font-weight:500;">'+item.emp.name+(sh.ovEmp?' · رقابي: '+sh.ovEmp.name:'')+'</div></td>'+
+    h+='<tr style="'+(on?'':'opacity:.5;')+'"><td style="'+td+'text-align:right;font-weight:700;">'+item.branch.name+'<div style="font-size:9px;color:#8E8E93;font-weight:500;">'+item.emp.name+(sh.ovEmp?' · مدير التشغيل: '+sh.ovEmp.name:'')+'</div></td>'+
       '<td style="'+td+'">'+(sh.sales?_fmtNum(sh.sales):'—')+'</td>'+
       '<td style="'+td+'color:'+(r.tier===1?'#16A34A':r.tier?'#D97706':'#DC2626')+';font-weight:700;">'+r.bonusPct+'%'+(r.tier===0.5?'<div style="font-size:9px;">× نصف المبلغ</div>':'')+'</td>'+
       '<td style="'+td+'"><input type="number" min="0" value="'+(sh.empCount||'')+'" data-bid="'+item.bid+'" data-bname="'+item.branch.name+'" onchange="saveBonusEmpCount(this,'+month+','+year+')" style="width:48px;padding:4px;border:1px solid #C7D2FE;border-radius:6px;text-align:center;font-size:12px;"/></td>'+
@@ -6812,7 +6812,7 @@ function bonusCalculatorHtml(list,month,year){
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;"><span style="font-size:11px;color:#636366;">ملاحظات '+t.name+' هذا الشهر</span>'+
       '<input type="number" min="0" value="'+(nt.notes||'')+'" placeholder="0" data-eid="'+id+'" data-ename="'+t.name+'" onchange="saveSupNotes(this,'+month+','+year+')" style="width:52px;padding:4px;border:1px solid #FCA5A5;border-radius:6px;text-align:center;font-size:12px;"/>'+
       (nt.deduction?'<span style="font-size:11px;color:#DC2626;font-weight:700;">−'+_sar(nt.deduction)+'</span>':'')+'</div>'+
-      '<div style="display:flex;justify-content:space-between;align-items:center;"><b>'+t.name+'</b><span style="font-size:10px;color:#636366;">فروعه '+_sar(t.primary)+(t.oversight?' + رقابي '+_sar(t.oversight):'')+(nt.deduction?' − ملاحظات '+_sar(nt.deduction):'')+'</span><b style="color:#16A34A;">'+_sar(nt.net)+'</b></div></div>';
+      '<div style="display:flex;justify-content:space-between;align-items:center;"><b>'+t.name+'</b><span style="font-size:10px;color:#636366;">فروعه '+_sar(t.primary)+(t.oversight?' + مدير التشغيل '+_sar(t.oversight):'')+(nt.deduction?' − ملاحظات '+_sar(nt.deduction):'')+'</span><b style="color:#16A34A;">'+_sar(nt.net)+'</b></div></div>';
   });
   h+='<div style="display:flex;justify-content:space-between;font-size:12px;padding:6px 2px;"><span>إجمالي نصيب الموظفين</span><b>'+_sar(sumEmp)+'</b></div>';
   return h+'</div>';
@@ -6833,7 +6833,7 @@ function exportBonusCalcPDF(month,year){
     var sh=calcBonusShares(item,month,year),r=sh.res;
     if(!(r.salesAchieved&&sh.sales>0))return;
     add(item.emp,'primary',sh.primary);add(sh.ovEmp,'oversight',sh.oversight);sumEmp+=sh.empPool;
-    rows+='<tr><td style="text-align:right;"><b>'+esc(item.branch.name)+'</b><br><small>'+esc(item.emp.name)+(sh.ovEmp?' · رقابي: '+esc(sh.ovEmp.name):'')+'</small></td>'+
+    rows+='<tr><td style="text-align:right;"><b>'+esc(item.branch.name)+'</b><br><small>'+esc(item.emp.name)+(sh.ovEmp?' · مدير التشغيل: '+esc(sh.ovEmp.name):'')+'</small></td>'+
       '<td>'+_fmtNum(sh.sales)+'</td><td>'+r.bonusPct+'%'+(r.tier===0.5?'<br><small>× نصف المبلغ</small>':'')+'</td><td>'+(sh.empCount||'—')+'</td>'+
       '<td><b>'+_sar(sh.empPool)+'</b></td>'+
       '<td>'+(sh.empCount?_sar(sh.perEmp):'—')+'</td><td>'+_sar(sh.primary)+'</td><td>'+(sh.ovEmp?_sar(sh.oversight):'—')+'</td></tr>';
@@ -6844,9 +6844,9 @@ function exportBonusCalcPDF(month,year){
     'table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:18px;}th{background:#5046E5;color:#fff;padding:7px 5px;}td{border-bottom:1px solid #E5E5EA;padding:7px 5px;text-align:center;}small{color:#8E8E93;}'+
     'h2{font-size:15px;margin:10px 0 6px;}.tot{font-size:13px;}@media print{body{padding:8px;}}</style></head><body>'+
     '<h1>🧮 حاسبة توزيع البونص — '+_monthName(month)+' '+year+'</h1>'+
-    '<p>لكل 1000 ريال من المبيعات × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. فروع 95%–99.99% يُصرف لها نصف المبلغ. كل ملاحظة على المشرف خلال الشهر تخصم '+BONUS_NOTE_DEDUCT+' ريال من نصيبه.</p>'+
-    (rows?'<table><tr><th>الفرع</th><th>المبيعات</th><th>البونص</th><th>الموظفون</th><th>نصيب الموظفين</th><th>للموظف</th><th>المشرف</th><th>الرقابي</th></tr>'+rows+'</table>':'<p>لا توجد فروع مستحقة للبونص هذا الشهر.</p>')+
-    '<h2>نصيب المشرفين</h2><table><tr><th>المشرف</th><th>من فروعه</th><th>رقابي</th><th>الملاحظات</th><th>الصافي</th></tr>'+(sups||'<tr><td colspan="5">—</td></tr>')+'</table>'+
+    '<p>لكل 1000 ريال من المبيعات × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال، المشرف '+BONUS_RATES.primary+' ريال، مدير التشغيل '+BONUS_RATES.oversight+' ريال. فروع 95%–99.99% يُصرف لها نصف المبلغ. كل ملاحظة على المشرف خلال الشهر تخصم '+BONUS_NOTE_DEDUCT+' ريال من نصيبه.</p>'+
+    (rows?'<table><tr><th>الفرع</th><th>المبيعات</th><th>البونص</th><th>الموظفون</th><th>نصيب الموظفين</th><th>للموظف</th><th>المشرف</th><th>مدير التشغيل</th></tr>'+rows+'</table>':'<p>لا توجد فروع مستحقة للبونص هذا الشهر.</p>')+
+    '<h2>نصيب المشرفين</h2><table><tr><th>المشرف</th><th>من فروعه</th><th>مدير التشغيل</th><th>الملاحظات</th><th>الصافي</th></tr>'+(sups||'<tr><td colspan="5">—</td></tr>')+'</table>'+
     '<div class="tot">إجمالي نصيب الموظفين: <b>'+_sar(sumEmp)+'</b></div>'+
     '<p style="margin-top:16px;">تاريخ الإصدار: '+new Date().toLocaleString('ar-SA')+'</p></body></html>';
   var w=window.open('','_blank');if(!w){alert('فعّل النوافذ المنبثقة');return;}
@@ -6857,7 +6857,7 @@ async function saveBonusEmpCount(el,month,year){
   await _saveBonusData(el.getAttribute('data-bid'),el.getAttribute('data-bname'),month,year,{empCount:n});
   renderBonusResults();
 }
-// ما يراه المشرف: استحقاقه من فروعه ومن الفروع الرقابية
+// ما يراه المشرف: استحقاقه من فروعه ومن فروع مدير التشغيل
 function supBonusEntitlementHtml(emp,month,year){
   var mine=0,ov=0,ovRows='';
   _bonusBranchList().forEach(function(item){
@@ -6868,7 +6868,7 @@ function supBonusEntitlementHtml(emp,month,year){
   var nt=_supNet(emp.id,mine+ov,month,year);
   var h='<div style="background:#1C1C1E;color:#fff;border-radius:13px;padding:13px;margin-bottom:12px;">'+
     '<div style="font-size:12px;color:#8E8E93;">استحقاقك من البونص هذا الشهر</div><div style="font-size:26px;font-weight:900;color:#34C759;">'+_sar(nt.net)+'</div>'+
-    '<div style="font-size:11px;color:#C7C7CC;">من فروعك '+_sar(mine)+(ov?' · رقابي '+_sar(ov):'')+(nt.notes?' · <span style="color:#FF6961;">'+nt.notes+' ملاحظة −'+_sar(nt.deduction)+'</span>':'')+'</div>';
+    '<div style="font-size:11px;color:#C7C7CC;">من فروعك '+_sar(mine)+(ov?' · مدير التشغيل '+_sar(ov):'')+(nt.notes?' · <span style="color:#FF6961;">'+nt.notes+' ملاحظة −'+_sar(nt.deduction)+'</span>':'')+'</div>';
   if(ovRows)h+='<div style="margin-top:8px;border-top:1px solid #2C2C2E;padding-top:6px;">'+ovRows+'</div>';
   return h+'</div>';
 }
@@ -8973,9 +8973,9 @@ async function loadLicenseBadge(){
 }
 
 // ══════════ الإعدادات (الأدمن) ══════════
-var SUP_TYPES={branch:'مشرف فروع',branch_oversight:'مشرف فروع + إشراف رقابي',quality:'مدير جودة'};
+var SUP_TYPES={branch:'مشرف فروع',branch_oversight:'مشرف فروع + مدير تشغيل',quality:'مدير جودة'};
 var PERM_TYPES=[{k:'visits',n:'الزيارات'},{k:'branch_eval',n:'تقييم الفرع'},{k:'housing',n:'تقييم السكن'},{k:'emp_eval',n:'تقييم الموظفين'},{k:'licenses',n:'التراخيص'}];
-var PERM_ROLES=[{k:'primary',n:'الأساسي'},{k:'oversight',n:'الرقابي',only:['visits']},{k:'quality',n:'الجودة'}];
+var PERM_ROLES=[{k:'primary',n:'الأساسي'},{k:'oversight',n:'مدير التشغيل',only:['visits']},{k:'quality',n:'الجودة'}];
 var PERM_DEFAULT={primary:{visits:1,branch_eval:1,housing:1,emp_eval:1,licenses:1},oversight:{visits:1},quality:{visits:1,branch_eval:1,emp_eval:1}};
 function supType(e){return (e&&e.supType)||'branch';}
 // صلاحية دور على فرع (الافتراضي إن لم تُحدَّد)
@@ -8992,7 +8992,7 @@ function _isOvCopy(b,owner){
   });
 }
 function branchPerm(b,role,type){
-  if(role==='primary'&&b&&b.visitsOnly&&type!=='visits')return false; // فرع «زيارات فقط» (رقابي): بدون تقييمات
+  if(role==='primary'&&b&&b.visitsOnly&&type!=='visits')return false; // فرع «زيارات فقط» (مدير تشغيل): بدون تقييمات
   var p=b&&b.perms&&b.perms[role];
   if(p&&p[type]!==undefined)return !!p[type];
   return !!((PERM_DEFAULT[role]||{})[type]);
@@ -9038,9 +9038,9 @@ function _setSupsHtml(){
     Object.keys(SUP_TYPES).forEach(function(k){h+='<option value="'+k+'"'+(k===t?' selected':'')+'>'+SUP_TYPES[k]+'</option>';});
     h+='</select>';
     h+='<div style="font-size:11px;color:#636366;">'+
-      (t==='quality'?'🔍 يشرف على '+nQ+' فرع (المفعّل لها مشرف الجودة)':'🏪 '+nBr+' فرع أساسي'+(t==='branch_oversight'?' · 👁️ '+nOv+' فرع رقابي':''))+
+      (t==='quality'?'🔍 يشرف على '+nQ+' فرع (المفعّل لها مشرف الجودة)':'🏪 '+nBr+' فرع أساسي'+(t==='branch_oversight'?' · 👁️ '+nOv+' فرع تشغيل':''))+
       ' · 👥 '+nSubs+' موظف</div>';
-    if(t!=='branch_oversight'&&nOv)h+='<div style="font-size:10px;color:#D97706;margin-top:4px;">⚠️ معيّن رقابياً على '+nOv+' فرع لكن نوعه ليس «رقابي»</div>';
+    if(t!=='branch_oversight'&&nOv)h+='<div style="font-size:10px;color:#D97706;margin-top:4px;">⚠️ معيّن مدير تشغيل على '+nOv+' فرع لكن نوعه ليس «مدير تشغيل»</div>';
     h+='</div>';
   });
   return h;
@@ -9115,14 +9115,14 @@ function _setBranchesHtml(){
       h+='<div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12px;">';
       h+='<span style="color:#636366;">المشرف الأساسي</span><div style="display:flex;justify-content:space-between;align-items:center;"><b>'+e.name+'</b>'+
         '<button'+A+'onclick="setBranchBtn(this,\'transfer\')" style="padding:4px 9px;background:#ECFDF5;color:#065F46;border:none;border-radius:6px;font-size:10px;font-weight:600;cursor:pointer;">نقل ↔</button></div>';
-      h+='<span style="color:#636366;">المشرف الرقابي</span><select class="finp"'+A+'onchange="setBranchField(this,\'oversightSupId\',this.value)" style="margin:0;padding:6px 8px;font-size:12px;">'+ovOpts+'</select>';
-      if(b.oversightSupId)h+='<span style="color:#636366;">هدف الرقابي/أسبوع</span><div style="display:flex;gap:6px;align-items:center;">'+
+      h+='<span style="color:#636366;">مدير التشغيل</span><select class="finp"'+A+'onchange="setBranchField(this,\'oversightSupId\',this.value)" style="margin:0;padding:6px 8px;font-size:12px;">'+ovOpts+'</select>';
+      if(b.oversightSupId)h+='<span style="color:#636366;">هدف مدير التشغيل/أسبوع</span><div style="display:flex;gap:6px;align-items:center;">'+
         '☀️<input type="number" min="0" class="finp"'+A+'value="'+(b.ovTargetMorning||0)+'" onchange="setBranchField(this,\'ovTargetMorning\',Math.max(0,parseInt(this.value)||0))" style="margin:0;padding:5px;width:56px;text-align:center;"/>'+
         '🌙<input type="number" min="0" class="finp"'+A+'value="'+(b.ovTargetEvening||0)+'" onchange="setBranchField(this,\'ovTargetEvening\',Math.max(0,parseInt(this.value)||0))" style="margin:0;padding:5px;width:56px;text-align:center;"/></div>';
       var dups=emps.filter(function(o){return o.id!==e.id&&supType(o)!=='quality'&&(o.branches||[]).some(function(x){return x&&x.name===b.name;});});
       var vo=_isOvCopy(b,e);
       h+='<span style="color:#636366;">زيارات فقط</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex-wrap:wrap;"><input type="checkbox"'+A+(vo?' checked':'')+' onchange="setBranchField(this,\'visitsOnly\',this.checked)" style="width:18px;height:18px;accent-color:#5046E5;"/>'+
-        (vo?'رقابي: زيارات فقط بدون تقييمات'+(b.visitsOnly===undefined?' <span style="font-size:10px;color:#8E8E93;">(تلقائي)</span>':''):'لا')+(dups.length?' <span style="font-size:10px;color:#D97706;font-weight:700;">⚠️ مكرر عند '+dups.map(function(o){return o.name;}).join('، ')+'</span>':'')+'</label>';
+        (vo?'مدير التشغيل: زيارات فقط بدون تقييمات'+(b.visitsOnly===undefined?' <span style="font-size:10px;color:#8E8E93;">(تلقائي)</span>':''):'لا')+(dups.length?' <span style="font-size:10px;color:#D97706;font-weight:700;">⚠️ مكرر عند '+dups.map(function(o){return o.name;}).join('، ')+'</span>':'')+'</label>';
       h+='<span style="color:#636366;">مدير الجودة</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox"'+A+(qEnabled(b)?' checked':'')+' onchange="setBranchField(this,\'qualityEnabled\',this.checked)" style="width:18px;height:18px;accent-color:#5046E5;"/>'+
         (qEnabled(b)?'يشرف عليه':'لا يشرف عليه')+(hasQuality?'':' <span style="font-size:10px;color:#D97706;">(لا يوجد مدير جودة)</span>')+'</label>';
       if(hasQuality&&qEnabled(b)&&!b.visitsOnly)h+='<span style="color:#636366;">زيارات الجودة/أسبوع</span><div style="display:flex;gap:6px;align-items:center;">'+
@@ -9140,7 +9140,7 @@ function _setBranchesHtml(){
 }
 function setAddBranch(){
   var opts=emps.filter(function(e){return supType(e)!=='quality';}).map(function(e){return '<option value="'+e.id+'">'+e.name+'</option>';}).join('');
-  showM('<div class="shtitle">إضافة فرع</div><label class="flbl">المشرف الأساسي للفرع</label><select class="finp" id="nb-sup">'+opts+'</select>'+
+  showM('<div class="shtitle">إضافة فرع</div><label class="flbl">مشرف الفرع</label><select class="finp" id="nb-sup">'+opts+'</select>'+
     '<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" onclick="openVisitSettings(document.getElementById(\'nb-sup\').value)">متابعة</button></div>');
 }
 function setBranchBtn(el,action){
@@ -9167,7 +9167,7 @@ function openPermMatrix(el){
   var emp=emps.find(function(e){return e.id===eid;});var b=emp&&(emp.branches||[])[idx];if(!b)return;
   window._permEid=eid;window._permIdx=idx;
   var h='<div class="shtitle">🔐 صلاحيات '+b.name+'</div>';
-  h+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:10px;">الأساسي: '+emp.name+(b.oversightSupId?' · الرقابي: '+_empName(b.oversightSupId):'')+(qEnabled(b)?' · مدير الجودة مفعّل':'')+'</div>';
+  h+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:10px;">الأساسي: '+emp.name+(b.oversightSupId?' · مدير التشغيل: '+_empName(b.oversightSupId):'')+(qEnabled(b)?' · مدير الجودة مفعّل':'')+'</div>';
   h+='<table style="width:100%;border-collapse:collapse;font-size:12px;"><tr><th style="text-align:right;padding:6px;"></th>';
   PERM_ROLES.forEach(function(r){h+='<th style="padding:6px;font-size:11px;">'+r.n+'</th>';});
   h+='</tr>';
@@ -9181,7 +9181,7 @@ function openPermMatrix(el){
     h+='</tr>';
   });
   h+='</table>';
-  h+='<div style="font-size:10px;color:#8E8E93;margin-top:8px;line-height:1.6;">• إيقاف صلاحية عن الأساسي يُخرج الفرع من ذلك البند في تقييمه الشهري.<br>• الرقابي: زيارات فقط بدون تقييمات.<br>• عمود الباهت غير فعّال حتى تعيّن رقابياً أو تفعّل مدير الجودة للفرع.</div>';
+  h+='<div style="font-size:10px;color:#8E8E93;margin-top:8px;line-height:1.6;">• إيقاف صلاحية عن الأساسي يُخرج الفرع من ذلك البند في تقييمه الشهري.<br>• مدير التشغيل: زيارات فقط بدون تقييمات.<br>• عمود الباهت غير فعّال حتى تعيّن مدير تشغيل أو تفعّل مدير الجودة للفرع.</div>';
   h+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button><button class="fok" id="fok" onclick="savePermMatrix()">حفظ</button></div>';
   showM(h);
 }
@@ -9763,8 +9763,7 @@ var _reqList=[],_reqCfg=null,_reqPhotoCache={},_reqNewPhotos=[],_reqActPhotos=[]
 
 // ── الإعدادات الافتراضية (تُستخدم حتى يحفظ المدير إعداداته) ──
 function _reqDefaultCfg(){
-  var rami=(emps||[]).find(function(e){return /رامي/.test(e.name||'');});
-  var ex=rami?rami.id:'admin';
+  var ex='oversight'; // مدير التشغيل
   return {
     levels:[
       {id:'L1',name:'مستوى 1',color:'#16A34A',steps:[],executor:ex,maxCost:0},
@@ -9787,7 +9786,8 @@ async function _reqLoadCfg(fresh){
   var m=(d||[]).find(function(x){return x.id==='main';});
   var def=_reqDefaultCfg();
   _reqCfg=m&&Array.isArray(m.levels)&&m.levels.length?{levels:m.levels,types:Array.isArray(m.types)&&m.types.length?m.types:def.types,sla:Object.assign({},def.sla,m.sla||{})}:def;
-  _reqCfg.levels.forEach(function(l){if(!Array.isArray(l.steps))l.steps=[];l.maxCost=parseFloat(l.maxCost)||0;});
+  _reqCfg.levels.forEach(function(l){if(!Array.isArray(l.steps))l.steps=[];l.maxCost=parseFloat(l.maxCost)||0;
+    l.steps=l.steps.map(_reqToRole).filter(function(x,i,a){return a.indexOf(x)===i;});l.executor=_reqToRole(l.executor||'admin');});
   return _reqCfg;
 }
 async function _reqSaveCfg(){
@@ -9802,13 +9802,13 @@ async function _reqLoad(fresh){
 
 // ── هوية المستخدم الحالي ──
 function _reqMe(){return curRole==='super'?'admin':(curUser&&curUser.id)||'';}
-function _reqMeName(){return curRole==='super'?'الإدارة':(curUser&&curUser.name)||'';}
+function _reqMeName(){return curRole==='super'?'المدير العام':(curUser&&curUser.name)||'';}
 function _reqIsAdmin(){return curRole==='super';}
 function _reqWhoName(who){
   if(!who)return '—';
-  if(who==='admin')return 'الإدارة';
-  if(who==='oversight')return 'المشرف الرقابي للفرع';
-  if(who==='owner')return 'المشرف الأساسي للفرع';
+  if(who==='admin')return 'المدير العام';
+  if(who==='oversight')return 'مدير التشغيل';
+  if(who==='owner')return 'مشرف الفرع';
   if(who==='requester')return 'رافع الطلب نفسه';
   return _empName(who);
 }
@@ -9828,7 +9828,8 @@ function _reqAllBranches(){
     (emp.branches||[]).forEach(function(b){
       if(!b||!b.name||_isOvCopy(b,emp))return;
       var id=b.branchId||b.name;if(seen[id])return;seen[id]=1;
-      out.push({id:id,name:b.name,owner:emp.id,oversight:b.oversightSupId||''});
+      var ov=b.oversightSupId||((typeof _bonusOversightOf==='function'?_bonusOversightOf({emp:emp,branch:b}):null)||{}).id||'';
+      out.push({id:id,name:b.name,owner:emp.id,oversight:ov});
     });
   });
   return out;
@@ -9847,8 +9848,27 @@ function _reqMyBranches(){
 function _reqBranchInfo(id){return _reqAllBranches().find(function(b){return b.id===id;})||null;}
 
 // ── تحويل المستوى إلى سلسلة موافقات فعلية (تُحفظ في الطلب حتى لا تتأثر بتغيير الإعدادات لاحقاً) ──
+// إعداد قديم محفوظ باسم شخص → دوره (مدير التشغيل أو مشرف الفرع)
+function _reqIsOpsMgr(e){
+  if(!e||supType(e)==='quality')return false;
+  if(supType(e)==='branch_oversight')return true;
+  return (emps||[]).some(function(o){return (o.branches||[]).some(function(b){return b&&(b.oversightSupId===e.id||(o.id===e.id&&_isOvCopy(b,o)));});});
+}
+function _reqToRole(t){
+  if(!t||['admin','oversight','owner','requester'].indexOf(t)!==-1)return t;
+  var e=(emps||[]).find(function(x){return x.id===t;});
+  return e?(_reqIsOpsMgr(e)?'oversight':'owner'):'admin';
+}
+// مدير التشغيل للفرع: المعيَّن على الفرع، أو من عنده نسخة الفرع، أو مشرف الفرع إن كان هو مدير تشغيل، أو مدير التشغيل في الشركة
+function _reqOpsFor(br){
+  if(br&&br.oversight)return br.oversight;
+  var own=br&&(emps||[]).find(function(e){return e.id===br.owner;});
+  if(own&&_reqIsOpsMgr(own))return own.id;
+  var ops=(emps||[]).filter(_reqIsOpsMgr);
+  return ops.length===1?ops[0].id:'';
+}
 function _reqResolve(token,br,requesterId){
-  if(token==='oversight')return br&&br.oversight||'';
+  if(token==='oversight')return _reqOpsFor(br);
   if(token==='owner')return br&&br.owner||'';
   if(token==='requester')return requesterId;
   return token||'';
@@ -10458,7 +10478,7 @@ async function reqChangeLevelSave(lid){
 function reqChangeExecutor(){
   var r=_reqList.find(function(x){return x.id===window._reqOpenId;});if(!r)return;
   var h='<div class="shtitle">👷 تغيير المنفّذ — #'+r.no+'</div><label class="flbl">يوصل الطلب بعد الموافقات إلى</label><select class="finp" id="rq-ex">';
-  h+='<option value="admin">الإدارة</option>';
+  h+='<option value="admin">المدير العام</option>';
   (emps||[]).forEach(function(e){h+='<option value="'+e.id+'"'+(r.executor&&r.executor.who===e.id?' selected':'')+'>'+esc(e.name)+'</option>';});
   h+='</select><div class="fbrow"><button class="fcancel" onclick="openRequest(\''+r.id+'\')">رجوع</button><button class="fok" id="fok" onclick="reqChangeExecutorSave()">حفظ</button></div>';
   showM(h);
@@ -10527,9 +10547,9 @@ function _setReqsHtml(){
   return h;
 }
 function _reqWhoOptions(sel,forExec){
-  var o=[['admin','الإدارة'],['oversight','المشرف الرقابي للفرع'],['owner','المشرف الأساسي للفرع']];
+  // أدوار فقط (بدون أسماء أشخاص) — تُحدَّد الشخص تلقائياً حسب الفرع
+  var o=[['admin','المدير العام'],['oversight','مدير التشغيل'],['owner','مشرف الفرع']];
   if(forExec)o.push(['requester','رافع الطلب نفسه']);
-  (emps||[]).forEach(function(e){o.push([e.id,e.name]);});
   return o.map(function(x){return '<option value="'+esc(x[0])+'"'+(x[0]===sel?' selected':'')+'>'+esc(x[1])+'</option>';}).join('');
 }
 var REQ_COLORS=['#16A34A','#2563EB','#D97706','#DC2626','#7C3AED','#0D9488','#DB2777','#636366'];
