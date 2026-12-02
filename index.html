@@ -6725,7 +6725,7 @@ async function initBonusPage(){
 
 // ── حاسبة توزيع البونص: ريال لكل 1000 ريال من مبيعات الفرع × نسبة بونص الفرع ──
 var BONUS_RATES={employees:4,primary:1,oversight:0.5};
-var BONUS_NOTE_DEDUCT=10; // كل ملاحظة تخصم 10 ريال من بونص موظفي الفرع
+var BONUS_NOTE_DEDUCT=10; // كل ملاحظة على المشرف خلال الشهر (على جميع فروعه) تخصم 10 ريال من نصيبه
 function _sar(n){return (Math.round((n||0)*100)/100).toLocaleString('ar-SA',{minimumFractionDigits:0,maximumFractionDigits:2})+' ريال';}
 // الفروع الأساسية فقط (بدون نسخ «زيارات فقط» المكررة وبدون مدير الجودة)
 function _bonusBranchList(){
@@ -6757,9 +6757,8 @@ function calcBonusShares(item,month,year){
   var res=calcBranchBonus(item.branch,item.bid,month,year);
   var sales=res.actualSales||0,full=sales/1000*(res.bonusPct/100),base=full*(res.tier||0); // المبلغ كاملاً ثم النصف لفروع 95%–99.99%
   var n=_bonusEmpCount(item,month,year),ov=_bonusOversightOf(item);
-  var d=_bonusData[(item.bid||item.branch.name)+'_'+year+'_'+month]||{};
-  var notes=Math.max(0,parseInt(d.bonusNotes)||0),gross=base*BONUS_RATES.employees,ded=Math.min(gross,notes*BONUS_NOTE_DEDUCT),net=gross-ded;
-  return{res:res,sales:sales,empCount:n,empPoolGross:gross,notes:notes,deduction:ded,empPool:net,perEmp:n?net/n:0,
+  var pool=base*BONUS_RATES.employees;
+  return{res:res,sales:sales,empCount:n,empPool:pool,perEmp:n?pool/n:0,
     primary:base*BONUS_RATES.primary,oversight:ov?base*BONUS_RATES.oversight:0,ovEmp:ov};
 }
 // جدول الحاسبة (للأدمن فقط)
@@ -6771,9 +6770,9 @@ function bonusCalculatorHtml(list,month,year){
   var h='<div style="background:#fff;border-radius:13px;border:1.5px solid #5046E5;padding:13px;margin-top:14px;">';
   h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><div style="font-size:14px;font-weight:800;">🧮 حاسبة توزيع البونص</div>'+
     '<button onclick="exportBonusCalcPDF('+month+','+year+')" style="padding:7px 12px;background:#DC2626;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">📄 PDF</button></div>';
-  h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:10px;line-height:1.7;">لكل 1000 ريال من مبيعات الفرع × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال (تُقسم بالتساوي)، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. أدخل عدد موظفي كل فرع، وعدد الملاحظات (كل ملاحظة تخصم '+BONUS_NOTE_DEDUCT+' ريال من بونص الموظفين).</div>';
+  h+='<div style="font-size:10px;color:#8E8E93;margin-bottom:10px;line-height:1.7;">لكل 1000 ريال من مبيعات الفرع × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال (تُقسم بالتساوي)، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. أدخل عدد موظفي كل فرع، وعدد ملاحظات كل مشرف خلال الشهر (كل ملاحظة تخصم '+BONUS_NOTE_DEDUCT+' ريال من نصيبه).</div>';
   h+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;text-align:center;"><tr>'+
-    ['الفرع','المبيعات','البونص','الموظفون','نصيب الموظفين','للموظف','ملاحظات','المشرف','الرقابي'].map(function(x){return '<th style="'+th+'">'+x+'</th>';}).join('')+'</tr>';
+    ['الفرع','المبيعات','البونص','الموظفون','نصيب الموظفين','للموظف','المشرف','الرقابي'].map(function(x){return '<th style="'+th+'">'+x+'</th>';}).join('')+'</tr>';
   var shown=0;
   list.forEach(function(item){
     var sh=calcBonusShares(item,month,year),r=sh.res;
@@ -6785,9 +6784,8 @@ function bonusCalculatorHtml(list,month,year){
       '<td style="'+td+'">'+(sh.sales?_fmtNum(sh.sales):'—')+'</td>'+
       '<td style="'+td+'color:'+(r.tier===1?'#16A34A':r.tier?'#D97706':'#DC2626')+';font-weight:700;">'+r.bonusPct+'%'+(r.tier===0.5?'<div style="font-size:9px;">× نصف المبلغ</div>':'')+'</td>'+
       '<td style="'+td+'"><input type="number" min="0" value="'+(sh.empCount||'')+'" data-bid="'+item.bid+'" data-bname="'+item.branch.name+'" onchange="saveBonusEmpCount(this,'+month+','+year+')" style="width:48px;padding:4px;border:1px solid #C7D2FE;border-radius:6px;text-align:center;font-size:12px;"/></td>'+
-      '<td style="'+td+'font-weight:700;">'+(on?_sar(sh.empPool):'—')+(sh.deduction?'<div style="font-size:9px;color:#DC2626;">−'+_sar(sh.deduction)+'</div>':'')+'</td>'+
+      '<td style="'+td+'font-weight:700;">'+(on?_sar(sh.empPool):'—')+'</td>'+
       '<td style="'+td+'color:#16A34A;font-weight:700;">'+(on&&sh.empCount?_sar(sh.perEmp):'—')+'</td>'+
-      '<td style="'+td+'"><input type="number" min="0" value="'+(sh.notes||'')+'" placeholder="0" data-bid="'+item.bid+'" data-bname="'+item.branch.name+'" onchange="saveBonusNotes(this,'+month+','+year+')" style="width:44px;padding:4px;border:1px solid #FCA5A5;border-radius:6px;text-align:center;font-size:12px;"/></td>'+
       '<td style="'+td+'">'+(on?_sar(sh.primary):'—')+'</td>'+
       '<td style="'+td+'">'+(on&&sh.ovEmp?_sar(sh.oversight):'—')+'</td></tr>';
   });
@@ -6796,41 +6794,47 @@ function bonusCalculatorHtml(list,month,year){
   h+='<div style="font-size:12px;font-weight:700;margin:12px 0 6px;">نصيب المشرفين</div>';
   var ids=Object.keys(tot);
   if(!ids.length)h+='<div style="font-size:11px;color:#8E8E93;">لا يوجد استحقاق هذا الشهر</div>';
-  ids.forEach(function(id){var t=tot[id];
-    h+='<div style="display:flex;justify-content:space-between;align-items:center;background:#F5F5FF;border-radius:9px;padding:9px 11px;margin-bottom:6px;font-size:12px;">'+
-      '<b>'+t.name+'</b><span style="font-size:10px;color:#636366;">فروعه '+_sar(t.primary)+(t.oversight?' + رقابي '+_sar(t.oversight):'')+'</span><b style="color:#16A34A;">'+_sar(t.primary+t.oversight)+'</b></div>';
+  ids.forEach(function(id){var t=tot[id],nt=_supNet(id,t.primary+t.oversight,month,year);
+    h+='<div style="background:#F5F5FF;border-radius:9px;padding:9px 11px;margin-bottom:8px;font-size:12px;">'+
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;"><span style="font-size:11px;color:#636366;">ملاحظات '+t.name+' هذا الشهر</span>'+
+      '<input type="number" min="0" value="'+(nt.notes||'')+'" placeholder="0" data-eid="'+id+'" data-ename="'+t.name+'" onchange="saveSupNotes(this,'+month+','+year+')" style="width:52px;padding:4px;border:1px solid #FCA5A5;border-radius:6px;text-align:center;font-size:12px;"/>'+
+      (nt.deduction?'<span style="font-size:11px;color:#DC2626;font-weight:700;">−'+_sar(nt.deduction)+'</span>':'')+'</div>'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;"><b>'+t.name+'</b><span style="font-size:10px;color:#636366;">فروعه '+_sar(t.primary)+(t.oversight?' + رقابي '+_sar(t.oversight):'')+(nt.deduction?' − ملاحظات '+_sar(nt.deduction):'')+'</span><b style="color:#16A34A;">'+_sar(nt.net)+'</b></div></div>';
   });
   h+='<div style="display:flex;justify-content:space-between;font-size:12px;padding:6px 2px;"><span>إجمالي نصيب الموظفين</span><b>'+_sar(sumEmp)+'</b></div>';
   return h+'</div>';
 }
-async function saveBonusNotes(el,month,year){
+// ملاحظات المشرف في الشهر (تُحفظ في bonusData بمفتاح sup_<id>)
+function _supNotes(empId,month,year){var d=_bonusData['sup_'+empId+'_'+year+'_'+month];return d?Math.max(0,parseInt(d.supNotes)||0):0;}
+function _supNet(empId,gross,month,year){var n=_supNotes(empId,month,year),ded=Math.min(gross,n*BONUS_NOTE_DEDUCT);return{notes:n,deduction:ded,net:gross-ded};}
+async function saveSupNotes(el,month,year){
   var n=Math.max(0,parseInt(el.value)||0);el.disabled=true;
-  await _saveBonusData(el.getAttribute('data-bid'),el.getAttribute('data-bname'),month,year,{bonusNotes:n});
+  await _saveBonusData('sup_'+el.getAttribute('data-eid'),el.getAttribute('data-ename'),month,year,{supNotes:n,supId:el.getAttribute('data-eid')});
   renderBonusResults();
 }
 // تصدير الحاسبة PDF (نافذة طباعة → حفظ كـ PDF)
 function exportBonusCalcPDF(month,year){
-  var rows='',tot={},sumEmp=0,sumDed=0;
+  var rows='',tot={},sumEmp=0;
   function add(e,k,v){if(!e||!v)return;(tot[e.id]=tot[e.id]||{name:e.name,primary:0,oversight:0})[k]+=v;}
   _bonusBranchList().forEach(function(item){
     var sh=calcBonusShares(item,month,year),r=sh.res;
     if(!(r.salesAchieved&&sh.sales>0))return;
-    add(item.emp,'primary',sh.primary);add(sh.ovEmp,'oversight',sh.oversight);sumEmp+=sh.empPool;sumDed+=sh.deduction;
+    add(item.emp,'primary',sh.primary);add(sh.ovEmp,'oversight',sh.oversight);sumEmp+=sh.empPool;
     rows+='<tr><td style="text-align:right;"><b>'+esc(item.branch.name)+'</b><br><small>'+esc(item.emp.name)+(sh.ovEmp?' · رقابي: '+esc(sh.ovEmp.name):'')+'</small></td>'+
       '<td>'+_fmtNum(sh.sales)+'</td><td>'+r.bonusPct+'%'+(r.tier===0.5?'<br><small>× نصف المبلغ</small>':'')+'</td><td>'+(sh.empCount||'—')+'</td>'+
-      '<td><b>'+_sar(sh.empPool)+'</b>'+(sh.deduction?'<br><small style="color:#DC2626;">−'+_sar(sh.deduction)+'</small>':'')+'</td>'+
-      '<td>'+(sh.empCount?_sar(sh.perEmp):'—')+'</td><td>'+(sh.notes||0)+'</td><td>'+_sar(sh.primary)+'</td><td>'+(sh.ovEmp?_sar(sh.oversight):'—')+'</td></tr>';
+      '<td><b>'+_sar(sh.empPool)+'</b></td>'+
+      '<td>'+(sh.empCount?_sar(sh.perEmp):'—')+'</td><td>'+_sar(sh.primary)+'</td><td>'+(sh.ovEmp?_sar(sh.oversight):'—')+'</td></tr>';
   });
-  var sups='';Object.keys(tot).forEach(function(id){var t=tot[id];sups+='<tr><td style="text-align:right;"><b>'+esc(t.name)+'</b></td><td>'+_sar(t.primary)+'</td><td>'+(t.oversight?_sar(t.oversight):'—')+'</td><td><b>'+_sar(t.primary+t.oversight)+'</b></td></tr>';});
+  var sups='';Object.keys(tot).forEach(function(id){var t=tot[id],nt=_supNet(id,t.primary+t.oversight,month,year);sups+='<tr><td style="text-align:right;"><b>'+esc(t.name)+'</b></td><td>'+_sar(t.primary)+'</td><td>'+(t.oversight?_sar(t.oversight):'—')+'</td><td>'+(nt.notes||0)+(nt.deduction?'<br><small style="color:#DC2626;">−'+_sar(nt.deduction)+'</small>':'')+'</td><td><b>'+_sar(nt.net)+'</b></td></tr>';});
   var html='<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>حاسبة البونص — '+_monthName(month)+' '+year+'</title>'+
     '<style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#1C1C1E;}h1{font-size:20px;margin:0 0 4px;}p{color:#636366;font-size:12px;margin:0 0 14px;}'+
     'table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:18px;}th{background:#5046E5;color:#fff;padding:7px 5px;}td{border-bottom:1px solid #E5E5EA;padding:7px 5px;text-align:center;}small{color:#8E8E93;}'+
     'h2{font-size:15px;margin:10px 0 6px;}.tot{font-size:13px;}@media print{body{padding:8px;}}</style></head><body>'+
     '<h1>🧮 حاسبة توزيع البونص — '+_monthName(month)+' '+year+'</h1>'+
-    '<p>لكل 1000 ريال من المبيعات × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. فروع 95%–99.99% يُصرف لها نصف المبلغ. كل ملاحظة تخصم '+BONUS_NOTE_DEDUCT+' ريال من بونص الموظفين.</p>'+
-    (rows?'<table><tr><th>الفرع</th><th>المبيعات</th><th>البونص</th><th>الموظفون</th><th>نصيب الموظفين</th><th>للموظف</th><th>ملاحظات</th><th>المشرف</th><th>الرقابي</th></tr>'+rows+'</table>':'<p>لا توجد فروع مستحقة للبونص هذا الشهر.</p>')+
-    '<h2>نصيب المشرفين</h2><table><tr><th>المشرف</th><th>من فروعه</th><th>رقابي</th><th>الإجمالي</th></tr>'+(sups||'<tr><td colspan="4">—</td></tr>')+'</table>'+
-    '<div class="tot">إجمالي نصيب الموظفين: <b>'+_sar(sumEmp)+'</b>'+(sumDed?' (بعد خصم ملاحظات '+_sar(sumDed)+')':'')+'</div>'+
+    '<p>لكل 1000 ريال من المبيعات × نسبة بونص الفرع: الموظفون '+BONUS_RATES.employees+' ريال، المشرف '+BONUS_RATES.primary+' ريال، الرقابي '+BONUS_RATES.oversight+' ريال. فروع 95%–99.99% يُصرف لها نصف المبلغ. كل ملاحظة على المشرف خلال الشهر تخصم '+BONUS_NOTE_DEDUCT+' ريال من نصيبه.</p>'+
+    (rows?'<table><tr><th>الفرع</th><th>المبيعات</th><th>البونص</th><th>الموظفون</th><th>نصيب الموظفين</th><th>للموظف</th><th>المشرف</th><th>الرقابي</th></tr>'+rows+'</table>':'<p>لا توجد فروع مستحقة للبونص هذا الشهر.</p>')+
+    '<h2>نصيب المشرفين</h2><table><tr><th>المشرف</th><th>من فروعه</th><th>رقابي</th><th>الملاحظات</th><th>الصافي</th></tr>'+(sups||'<tr><td colspan="5">—</td></tr>')+'</table>'+
+    '<div class="tot">إجمالي نصيب الموظفين: <b>'+_sar(sumEmp)+'</b></div>'+
     '<p style="margin-top:16px;">تاريخ الإصدار: '+new Date().toLocaleString('ar-SA')+'</p></body></html>';
   var w=window.open('','_blank');if(!w){alert('فعّل النوافذ المنبثقة');return;}
   w.document.write(html);w.document.close();setTimeout(function(){w.print();},400);
@@ -6848,9 +6852,10 @@ function supBonusEntitlementHtml(emp,month,year){
     if(item.emp.id===emp.id)mine+=sh.primary;
     else if(sh.ovEmp&&sh.ovEmp.id===emp.id){ov+=sh.oversight;ovRows+='<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;"><span>👁️ '+item.branch.name+' ('+sh.res.bonusPct+'%)</span><b>'+_sar(sh.oversight)+'</b></div>';}
   });
+  var nt=_supNet(emp.id,mine+ov,month,year);
   var h='<div style="background:#1C1C1E;color:#fff;border-radius:13px;padding:13px;margin-bottom:12px;">'+
-    '<div style="font-size:12px;color:#8E8E93;">استحقاقك من البونص هذا الشهر</div><div style="font-size:26px;font-weight:900;color:#34C759;">'+_sar(mine+ov)+'</div>'+
-    '<div style="font-size:11px;color:#C7C7CC;">من فروعك '+_sar(mine)+(ov?' · رقابي '+_sar(ov):'')+'</div>';
+    '<div style="font-size:12px;color:#8E8E93;">استحقاقك من البونص هذا الشهر</div><div style="font-size:26px;font-weight:900;color:#34C759;">'+_sar(nt.net)+'</div>'+
+    '<div style="font-size:11px;color:#C7C7CC;">من فروعك '+_sar(mine)+(ov?' · رقابي '+_sar(ov):'')+(nt.notes?' · <span style="color:#FF6961;">'+nt.notes+' ملاحظة −'+_sar(nt.deduction)+'</span>':'')+'</div>';
   if(ovRows)h+='<div style="margin-top:8px;border-top:1px solid #2C2C2E;padding-top:6px;">'+ovRows+'</div>';
   return h+'</div>';
 }
@@ -7457,7 +7462,7 @@ function renderSupBonusResults(){
 
     var sh=calcBonusShares({emp:curUser,branch:b,bid:bid},month,year);
     if(res.salesAchieved&&sh.sales)h+='<div style="background:#F0FDF4;border-radius:9px;padding:8px 10px;margin-bottom:8px;font-size:11px;line-height:1.8;">'+
-      'المبيعات: <b>'+_sar(sh.sales)+'</b><br>نصيب الموظفين: <b>'+_sar(sh.empPool)+'</b>'+(sh.notes?' <span style="color:#DC2626;">(خصم '+sh.notes+' ملاحظة = '+_sar(sh.deduction)+')</span>':'')+(sh.empCount?' — <b>'+_sar(sh.perEmp)+'</b> لكل موظف ('+sh.empCount+' موظف)':' <span style="color:#8E8E93;">(لم يُحدَّد عدد الموظفين)</span>')+
+      'المبيعات: <b>'+_sar(sh.sales)+'</b><br>نصيب الموظفين: <b>'+_sar(sh.empPool)+'</b>'+(sh.empCount?' — <b>'+_sar(sh.perEmp)+'</b> لكل موظف ('+sh.empCount+' موظف)':' <span style="color:#8E8E93;">(لم يُحدَّد عدد الموظفين)</span>')+
       '<br>نصيبك: <b style="color:#16A34A;">'+_sar(sh.primary)+'</b></div>';
     if(res.salesAchieved){
       h+='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">';
