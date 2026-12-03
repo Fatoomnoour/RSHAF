@@ -8970,10 +8970,16 @@ function certDaysLeft(ds){
   return Math.round((_ymd(ds)-_ymd(bizDate()))/864e5);
 }
 // عدد التراخيص المنتهية أو التي تنتهي خلال 30 يوماً لفروع معيّنة (للتنبيه الأحمر على أيقونة التراخيص)
+// هل الفرع من فروع المشرف الأساسية في التراخيص؟ (ليس معملاً ولا مخفياً، وليس نسخة زيارة/إشراف لفرع مشرف آخر،
+// وله أهداف تقييم — الفروع المضافة للمشرف بدون أهداف هي فروع زيارة فقط ولا تخصه في التراخيص)
+function _isLabBr(b){return !!(b&&(b.isLabBranch||/^\s*معمل/.test(b.name||'')));}
+function licOwnBranch(b,emp){
+  return !!(b&&b.name&&!_isLabBr(b)&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses')&&!_isOvCopy(b,emp)&&_hasEvalTarget(b));
+}
 function countExpiringLicenses(branches,docs){
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
   var n=0;
-  (branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic;}).forEach(function(b){
+  (branches||[]).filter(function(b){return b&&b.name&&!_isLabBr(b)&&!b.hiddenFromLic;}).forEach(function(b){
     var lic=licMap[b.branchId||b.name]||{};
     LICENSE_FIELDS.forEach(function(f){var d=certDaysLeft(lic[f.key]);if(d!==null&&d<=30)n++;});
   });
@@ -8982,7 +8988,7 @@ function countExpiringLicenses(branches,docs){
 async function loadLicenseBadge(){
   try{
     var docs=await fbGet('branchLicenses');
-    var br=curRole==='supervisor'&&curUser?(curUser.branches||[]).filter(function(b){return branchPerm(b,'primary','licenses');}):[].concat.apply([],(emps||[]).map(function(e){return e.branches||[];}));
+    var br=curRole==='supervisor'&&curUser?(curUser.branches||[]).filter(function(b){return licOwnBranch(b,curUser);}):[].concat.apply([],(emps||[]).map(function(e){return e.branches||[];}));
     _badges.licenses=countExpiringLicenses(br,docs);
     renderBadges();
   }catch(e){console.warn('license badge',e);}
@@ -9549,7 +9555,7 @@ async function initLicensesAdmin(){
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
   var h='';
   emps.forEach(function(emp){
-    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!_isLabBr(b)&&!_isOvCopy(b,emp);}).forEach(function(b){
       h+=buildLicenseCard(b,licMap[b.branchId||b.name]||{},emp.name);
     });
   });
@@ -9562,7 +9568,7 @@ async function initSupLicenses(body){
   try{await _reqLoad();}catch(e){}
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
   var h='';
-  (curUser.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses')&&!_isOvCopy(b,curUser);}).forEach(function(b){
+  (curUser.branches||[]).filter(function(b){return licOwnBranch(b,curUser);}).forEach(function(b){
     h+=buildLicenseCard(b,licMap[b.branchId||b.name]||{},curUser.name);
   });
   body.innerHTML=h||'<div class="empty-st"><div style="font-size:36px;">📋</div><div>لا توجد فروع</div></div>';
@@ -10293,7 +10299,7 @@ function _reqLicType(){return (_reqCfg&&_reqCfg.types||[]).find(function(t){retu
 function supExpiringItems(emp,licDocs){
   var out=[],licMap={};(licDocs||[]).forEach(function(d){licMap[d.branchId]=d;});
   (emp.branches||[]).forEach(function(b){
-    if(!b||!b.name||b.isLabBranch||b.hiddenFromLic||_isOvCopy(b,emp)||!branchPerm(b,'primary','licenses'))return;
+    if(!licOwnBranch(b,emp))return;
     var bid=b.branchId||b.name,lic=licMap[bid]||{};
     LICENSE_FIELDS.forEach(function(f){var d=certDaysLeft(lic[f.key]);if(d!==null&&d<=30)out.push({kind:'lic',key:f.key,branchId:bid,title:'تجديد '+f.label,label:f.label,who:b.name,days:d,date:lic[f.key]});});
   });
