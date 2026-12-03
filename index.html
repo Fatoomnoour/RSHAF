@@ -10378,12 +10378,30 @@ async function reqAutoRenewals(){
     subs.filter(function(sb){return !sb.isLabEmp&&!(sb.supervisorId&&emps.some(function(e){return e.id===sb.supervisorId;}));}).forEach(function(sb){
       REQ_CERTS.forEach(function(c){var d=certDaysLeft(sb[c.field]);if(d!==null&&d<=30)items.push({kind:'cert',key:c.code+':'+sb.id,branchId:'',title:'تجديد '+c.label+' — '+sb.name,label:c.label,who:sb.name,days:d,date:sb[c.field],supId:'admin'});});
     });
+    await _reqAutoCloseRenewed(docs);
     for(var i=0;i<items.length;i++){
       var it=items[i],id=_reqAutoId(it);
       if(_reqList.some(function(x){return x.id===id;})||_reqOpenForItem(it))continue;
       await _reqCreateAuto(t,it,id);
     }
   }catch(e){console.warn('auto renewals',e);}
+}
+// طلب تجديد تلقائي مفتوح وتم تحديث تاريخ الانتهاء (من صفحة التراخيص أو بيانات الموظف) لأكثر من 30 يوماً → يُغلق تلقائياً
+async function _reqAutoCloseRenewed(licDocs){
+  var licMap={};(licDocs||[]).forEach(function(d){licMap[d.branchId]=d;});
+  var open=_reqList.filter(function(r){return r.auto&&REQ_ST[r.status]&&REQ_ST[r.status].open;});
+  for(var i=0;i<open.length;i++){
+    var r=open[i],cur='';
+    if(r.licenseKey&&r.branchId)cur=(licMap[r.branchId]||{})[r.licenseKey]||'';
+    else if(r.certSubId&&r.certField){var sb=(subs||[]).find(function(x){return x.id===r.certSubId;});cur=sb?sb[r.certField]||'':'';}
+    var old=r.expiry||(function(m){return m?m[1]+'-'+m[2]+'-'+m[3]:'';})(/_(\d{4})(\d{2})(\d{2})$/.exec(r.id||''));
+    var d=certDaysLeft(cur);
+    if(!cur||cur===old||d===null||d<=30)continue;
+    var now=new Date().toISOString(),log=Array.isArray(r.log)?r.log.slice():[];
+    log.push({at:now,by:'system',byName:'النظام',act:'إغلاق تلقائي — تم التجديد',note:'تاريخ الانتهاء الجديد '+cur});
+    var upd={status:'closed',closedAt:now,updatedAt:now,log:log};
+    try{await fbUp('requests',r.id,upd);Object.assign(r,upd);}catch(e){console.warn('auto close',e);}
+  }
 }
 async function _reqCreateAuto(t,it,id){
   var sup=it.supId||'admin',supName=_reqWhoName(sup);
@@ -10394,7 +10412,7 @@ async function _reqCreateAuto(t,it,id){
   var no=_reqList.reduce(function(m,x){return Math.max(m,parseInt(x.no)||0);},0)+1;
   var now=new Date().toISOString();
   var r={
-    no:no,typeId:t.id,typeName:t.name,typeIcon:t.icon,auto:true,
+    no:no,typeId:t.id,typeName:t.name,typeIcon:t.icon,auto:true,expiry:it.date||'',
     branchId:it.branchId||'',branchName:br?br.name:(it.kind==='lic'?it.who:''),
     title:it.title,desc:'طلب تلقائي: '+it.label+' — '+it.who+' (تاريخ الانتهاء '+(it.date||'')+')',
     priority:it.days<0?'urgent':'high',estCost:0,neededBy:it.date&&it.days>=0?it.date:'',
