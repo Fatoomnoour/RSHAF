@@ -10386,6 +10386,25 @@ async function reqAutoRenewals(){
     }
   }catch(e){console.warn('auto renewals',e);}
 }
+// طلب شهادة صحية/تثقيف صحي تم تنفيذه → مهمة تلقائية لمشرف الموظف: المدة 5 أيام، الخصم 5
+// معرّف المهمة مبني على معرّف الطلب حتى لا تتكرر (لو أُعيد فتح الطلب وتنفيذه مرة أخرى)
+async function _reqCertTask(r){
+  if(!r||!r.certSubId||!r.id)return;
+  try{
+    var sb=(subs||[]).find(function(x){return x.id===r.certSubId;});
+    var supId=sb&&sb.supervisorId;if(!supId)return;
+    var name=(sb&&sb.name)||r.certSubName||'';
+    var lbl=r.certField==='healthEduExpiry'?'تثقيف صحي':'شهادة صحية';
+    var now=new Date().toISOString();
+    var data={empId:supId,title:'تجديد '+lbl+' — '+name,description:'مهمة تلقائية من الطلب #'+(r.no||'')+(r.newCertDate?' — تاريخ الانتهاء الجديد '+r.newCertDate:''),
+      deadlineDays:5,importance:5,status:'pending',createdAt:now,date:bizDate(),createdBy:'system',reqId:r.id};
+    var id='reqtask_'+String(r.id).replace(/[^\w-]/g,'_');
+    var res=await fetch(FB+'/tasks?documentId='+encodeURIComponent(id)+'&key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toF(data)})});
+    if(!res.ok)return; // 409 = المهمة موجودة مسبقاً
+    data.id=id;
+    if(typeof _tasks!=='undefined'&&Array.isArray(_tasks)&&!_tasks.some(function(t){return t.id===id;}))_tasks.push(data);
+  }catch(e){console.warn('cert task',e);}
+}
 // طلب تجديد تلقائي مفتوح وتم تحديث تاريخ الانتهاء (من صفحة التراخيص أو بيانات الموظف) لأكثر من 30 يوماً → يُغلق تلقائياً
 async function _reqAutoCloseRenewed(licDocs){
   var licMap={};(licDocs||[]).forEach(function(d){licMap[d.branchId]=d;});
@@ -10400,7 +10419,7 @@ async function _reqAutoCloseRenewed(licDocs){
     var now=new Date().toISOString(),log=Array.isArray(r.log)?r.log.slice():[];
     log.push({at:now,by:'system',byName:'النظام',act:'إغلاق تلقائي — تم التجديد',note:'تاريخ الانتهاء الجديد '+cur});
     var upd={status:'closed',closedAt:now,updatedAt:now,log:log};
-    try{await fbUp('requests',r.id,upd);Object.assign(r,upd);}catch(e){console.warn('auto close',e);}
+    try{await fbUp('requests',r.id,upd);Object.assign(r,upd);await _reqCertTask(r);}catch(e){console.warn('auto close',e);}
   }
 }
 async function _reqCreateAuto(t,it,id){
@@ -10697,6 +10716,7 @@ async function reqActSave(act){
     await fbUp('requests',r.id,upd);
     if(_reqActPhotos.length)await _reqSavePhotos(r.id,_reqActPhotos,act==='done'?'after':'info');
     Object.assign(r,upd);
+    if(act==='done')await _reqCertTask(r);
     _reqAfterChange();
     if(next&&next!==me&&next!=='admin')_reqOfferWA(r,next,msg);
     else{closeM();fbToast(msg,'ok');setTimeout(function(){fbToast('');},2500);}
