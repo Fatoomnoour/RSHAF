@@ -8970,11 +8970,19 @@ function certDaysLeft(ds){
   return Math.round((_ymd(ds)-_ymd(bizDate()))/864e5);
 }
 // عدد التراخيص المنتهية أو التي تنتهي خلال 30 يوماً لفروع معيّنة (للتنبيه الأحمر على أيقونة التراخيص)
-// هل الفرع من فروع المشرف الأساسية في التراخيص؟ (ليس معملاً ولا مخفياً، وليس نسخة زيارة/إشراف لفرع مشرف آخر،
-// وله أهداف تقييم — الفروع المضافة للمشرف بدون أهداف هي فروع زيارة فقط ولا تخصه في التراخيص)
+// هل الفرع من فروع المشرف في التراخيص؟ ليس معملاً، ولا مخفياً («إخفاء من المشرف في التراخيص» — مثل الفروع الموسمية)،
+// وليس نسخة إشراف/زيارة لفرع مشرف آخر — ولو كُتب اسمه بشكل مختلف قليلاً (مثل «عنيزة - الفاخرية» و«عنيزة الفاخرية»)
 function _isLabBr(b){return !!(b&&(b.isLabBranch||/^\s*معمل/.test(b.name||'')));}
+function _brNorm(n){return String(n||'').replace(/[\s\-ـ–—]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');}
+function _isDupOfOther(b,emp){
+  if(!b||_hasEvalTarget(b))return false;
+  var nb=_brNorm(b.name),oid=emp&&emp.id;
+  return (emps||[]).some(function(o){
+    return o.id!==oid&&supType(o)!=='quality'&&(o.branches||[]).some(function(x){return x&&x!==b&&_brNorm(x.name)===nb&&_hasEvalTarget(x);});
+  });
+}
 function licOwnBranch(b,emp){
-  return !!(b&&b.name&&!_isLabBr(b)&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses')&&!_isOvCopy(b,emp)&&_hasEvalTarget(b));
+  return !!(b&&b.name&&!_isLabBr(b)&&!b.hiddenFromLic&&branchPerm(b,'primary','licenses')&&!_isOvCopy(b,emp)&&!_isDupOfOther(b,emp));
 }
 function countExpiringLicenses(branches,docs){
   var licMap={};(docs||[]).forEach(function(d){licMap[d.branchId]=d;});
