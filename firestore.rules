@@ -3,7 +3,7 @@ rules_version = '2';
 // - ما فيه قراءة ولا كتابة بدون تسجيل دخول.
 // - الدخول وحده ما يكفي: لازم يكون للحساب صلاحية في roles/{uid}.
 // - roles يعدّلها المدير العام فقط، وكل واحد يقرأ صلاحيته.
-// - حساب الربط (integration) يكتب في imports فقط، وما يقرأ أي بيانات ثانية.
+// - حساب الربط (integration) يقرأ البيانات (للنسخة الاحتياطية) ويكتب في imports فقط.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -24,7 +24,8 @@ service cloud.firestore {
     }
 
     match /{collection}/{docId=**} {
-      allow read, write: if collection != 'roles' && collection != 'imports' && isStaff();
+      allow read: if collection != 'roles' && collection != 'imports' && hasRole() && role() in ['super', 'supervisor', 'integration'];
+      allow write: if collection != 'roles' && collection != 'imports' && isStaff();
     }
   }
 }
