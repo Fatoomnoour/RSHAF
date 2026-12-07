@@ -6114,6 +6114,92 @@ async function saveTargets(){
 }
 
 // ── رفع النتائج الشهرية عبر Excel ──
+// ══ الاستيراد من سيستم التقارير ══
+// سكربت في حساب التسويق يكتب ملخص كل شهر في imports/sales_YYYY_M وimports/reviews_YYYY_M.
+// ربط أسماء الفروع ينحفظ في appConfig/main.branchMap = {branchId: {sales:'اسم فودكس', maps:'اسم قوقل ماب'}}
+function _normName(v){return String(v||'').replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/(^|\s)فرع(?=\s|$)/g,' ').replace(/[-–—_()،,.]/g,' ').replace(/\s+/g,' ').trim();}
+function _tokens(v){return _normName(v).split(' ').filter(function(t){return t.length>1;}).map(function(t){return t.length>4&&t.indexOf('ال')===0?t.slice(2):t;});}
+// يرجع الاسم المطابق من قائمة الأسماء الخارجية، أو '' لو ما فيه تطابق واضح
+function _matchExt(siteName,names){
+  var n=_normName(siteName);
+  var exact=names.filter(function(x){return _normName(x)===n;});
+  if(exact.length===1)return exact[0];
+  var st=_tokens(siteName);if(!st.length)return '';
+  var scored=names.map(function(x){var xt=_tokens(x);var common=st.filter(function(t){return xt.indexOf(t)>-1;}).length;return {x:x,c:common,all:common===Math.min(st.length,xt.length)};})
+    .filter(function(o){return o.c>0&&o.all;}).sort(function(a,b){return b.c-a.c;});
+  if(!scored.length)return '';
+  if(scored.length>1&&scored[0].c===scored[1].c)return '';
+  return scored[0].x;
+}
+function _allSiteBranches(){
+  var out=[];
+  emps.forEach(function(emp){
+    (emp.branches||[]).filter(function(b){return b&&b.name&&!b.isLabBranch&&!_isOvCopy(b,emp);}).forEach(function(b){
+      out.push({branch:b,bid:b.branchId||'',emp:emp});
+    });
+  });
+  return out;
+}
+async function _loadImport(type,year,month){
+  var docs=await fbGet('imports',{fresh:true});
+  return (docs||[]).find(function(d){return d.id===type+'_'+year+'_'+month;})||null;
+}
+function _branchMap(){return (_appCfg&&_appCfg.branchMap)||{};}
+async function _saveBranchMap(kind,pairs){
+  var m=JSON.parse(JSON.stringify(_branchMap()));var changed=false;
+  pairs.forEach(function(p){var k=p.bid||p.name;if(!k||!p.ext)return;m[k]=m[k]||{};if(m[k][kind]!==p.ext){m[k][kind]=p.ext;changed=true;}});
+  if(!changed)return;
+  await fbUp('appConfig','main',{branchMap:m});
+  _appCfg.branchMap=m;
+}
+
+async function importSalesFromSystem(){
+  var month=parseInt(document.getElementById('ua-month').value),year=parseInt(document.getElementById('ua-year').value);
+  var preview=document.getElementById('ua-preview');
+  preview.innerHTML='<div class="load-st">جاري التحميل...</div>';
+  await loadAppCfg(true);
+  var imp=await _loadImport('sales',year,month);
+  if(!imp||!imp.rows||!imp.rows.length){
+    preview.innerHTML='<div style="color:#D97706;font-size:12px;padding:8px;">⚠️ ما فيه بيانات '+_monthName(month)+' '+year+' في سيستم التقارير. بيانات الشهر تنكتب يوم 1 من الشهر اللي بعده.</div>';
+    return;
+  }
+  var names=imp.rows.map(function(r){return r.name;});
+  var map=_branchMap();
+  window._impSales={rows:imp.rows,names:names,month:month,year:year,updatedAt:imp.updatedAt||''};
+  var h='<div style="font-size:11px;color:#636366;margin-bottom:6px;">المصدر: '+(imp.source||'سيستم التقارير')+(imp.updatedAt?' · آخر تحديث '+String(imp.updatedAt).slice(0,16).replace('T',' '):'')+'</div>';
+  h+='<div style="font-size:11px;color:#636366;margin-bottom:8px;">تأكد إن كل فرع مربوط باسمه الصحيح، وبعدها اضغط «اعتماد».</div>';
+  _allSiteBranches().forEach(function(item,idx){
+    var saved=(map[item.bid||item.branch.name]||{}).sales;
+    var pick=saved&&names.indexOf(saved)>-1?saved:_matchExt(item.branch.name,names);
+    h+='<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #F2F2F7;">';
+    h+='<span style="font-size:12px;font-weight:600;flex:1;">'+item.branch.name+'</span>';
+    h+='<select class="finp imp-sel" data-idx="'+idx+'" style="margin:0;flex:1;font-size:12px;padding:6px;"><option value="">— بدون —</option>'+
+      names.map(function(n){return '<option'+(n===pick?' selected':'')+'>'+n+'</option>';}).join('')+'</select></div>';
+  });
+  h+='<button onclick="applySalesImport()" style="width:100%;margin-top:10px;padding:10px;background:#5046E5;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">اعتماد</button>';
+  preview.innerHTML=h;
+}
+async function applySalesImport(){
+  var imp=window._impSales;if(!imp)return;
+  var branches=_allSiteBranches(),parsed=[],pairs=[],used={};
+  var sels=document.querySelectorAll('#ua-preview .imp-sel');
+  for(var i=0;i<sels.length;i++){
+    var ext=sels[i].value;if(!ext)continue;
+    if(used[ext]){alert('«'+ext+'» مربوط بأكثر من فرع');return;}
+    used[ext]=1;
+    var item=branches[parseInt(sels[i].getAttribute('data-idx'))];
+    var r=imp.rows.find(function(x){return x.name===ext;});if(!r||!item)continue;
+    var sales=Number(r.sales)||0,orders=Number(r.orders)||0;
+    parsed.push({branchName:item.branch.name,branchId:item.bid,empId:item.emp.id,actualSales:Math.round(sales*100)/100,actualAvg:orders?Math.round(sales/orders*100)/100:0,source:'auto'});
+    pairs.push({bid:item.bid,name:item.branch.name,ext:ext});
+  }
+  if(!parsed.length){alert('ما فيه أي فرع مربوط');return;}
+  await _saveBranchMap('sales',pairs);
+  window._parsedActual=parsed;
+  var fok=document.getElementById('fok');if(fok)fok.disabled=false;
+  renderParsedPreview();
+}
+
 function openUploadActual(){
   var now=new Date();
   var curMonth=now.getMonth()+1;
@@ -6128,7 +6214,8 @@ function openUploadActual(){
   html+='<div><label class="flbl">الشهر</label><select class="finp" id="ua-month" style="margin-bottom:0;">'+monthOpts+'</select></div>';
   html+='<div><label class="flbl">السنة</label><select class="finp" id="ua-year" style="margin-bottom:0;">'+yearOpts+'</select></div>';
   html+='</div>';
-  html+='<label class="flbl">ملف Excel *</label>';
+  html+='<button onclick="importSalesFromSystem()" style="width:100%;padding:11px;background:#EEF0FF;color:#5046E5;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px;">📥 استيراد من سيستم التقارير (فودكس + رتم)</button>';
+  html+='<label class="flbl">أو ملف Excel</label>';
   html+='<div style="background:#F9F9FB;border:2px dashed #C7C7CC;border-radius:10px;padding:20px;text-align:center;margin-bottom:10px;cursor:pointer;" onclick="document.getElementById(\'ua-file\').click()">';
   html+='<div style="font-size:28px;margin-bottom:6px;">📂</div>';
   html+='<div style="font-size:12px;color:#636366;" id="ua-file-label">اضغط لاختيار ملف Excel</div>';
@@ -7506,6 +7593,39 @@ function openBonusDataEntry(month,year){
   showM(html);
 }
 
+// أرقام قوقل ماب للفرع من شيت التعليقات (اقتراح، والمدير يعتمد)
+async function bonusMapsHint(item,month,year){
+  var box=document.getElementById('bde-maps');if(!box)return;
+  try{
+    if(!_appCfg.branchMap)await loadAppCfg(true);
+    var imp=await _loadImport('reviews',year,month);
+    if(!imp||!imp.rows||!imp.rows.length){box.innerHTML='';return;}
+    var names=imp.rows.map(function(r){return r.name;});
+    var saved=(_branchMap()[item.bid||item.branch.name]||{}).maps;
+    var pick=saved&&names.indexOf(saved)>-1?saved:_matchExt(item.branch.name,names);
+    window._bdeMaps={rows:imp.rows,item:item};
+    var h='<div style="background:#EBF3FB;border-radius:9px;padding:10px;font-size:12px;">';
+    h+='<div style="font-weight:700;color:#4285F4;margin-bottom:6px;">🗺️ من شيت تعليقات قوقل ماب</div>';
+    h+='<select class="finp" id="bde-mapsel" onchange="bonusMapsShow()" style="margin-bottom:6px;font-size:12px;padding:6px;"><option value="">— اختر الفرع في قوقل ماب —</option>'+
+      names.map(function(n){return '<option'+(n===pick?' selected':'')+'>'+n+'</option>';}).join('')+'</select>';
+    h+='<div id="bde-mapsval"></div></div>';
+    box.innerHTML=h;bonusMapsShow();
+  }catch(e){box.innerHTML='';}
+}
+function bonusMapsShow(){
+  var el=document.getElementById('bde-mapsval'),sel=document.getElementById('bde-mapsel');if(!el||!sel)return;
+  var r=(window._bdeMaps.rows||[]).find(function(x){return x.name===sel.value;});
+  if(!r){el.innerHTML='';return;}
+  el.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>شكاوى (3⭐ أو أقل): <b>'+(r.neg||0)+'</b> · إيجابية (4⭐ فأكثر): <b>'+(r.pos||0)+'</b></span>'+
+    '<button onclick="bonusMapsUse()" style="flex:none;padding:6px 12px;background:#4285F4;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">استخدم الرقم</button></div>';
+}
+async function bonusMapsUse(){
+  var sel=document.getElementById('bde-mapsel');var r=(window._bdeMaps.rows||[]).find(function(x){return x.name===sel.value;});if(!r)return;
+  var inp=document.getElementById('bde-neg');if(inp){inp.value=r.neg||0;inp.dispatchEvent(new Event('input'));}
+  var it=window._bdeMaps.item;
+  try{await _saveBranchMap('maps',[{bid:it.bid,name:it.branch.name,ext:r.name}]);}catch(e){}
+}
+
 function loadBonusEntryData(month,year){
   var bid=(document.getElementById('bde-branch')||{value:''}).value;
   var form=document.getElementById('bde-form');
@@ -7520,8 +7640,10 @@ function loadBonusEntryData(month,year){
   var totalNeg=(parseInt(d.gmapNeg)||0)+(parseInt(d.excelNeg)||0);
   var totalPos=(parseInt(d.gmapPos)||0)+(parseInt(d.excelPos)||0);
 
-  var html='<div style="background:#F9F9FB;border-radius:10px;padding:12px;">';
+  var html='<div id="bde-maps" style="margin-bottom:8px;"></div>';
+  html+='<div style="background:#F9F9FB;border-radius:10px;padding:12px;">';
   html+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">';
+  setTimeout(function(){bonusMapsHint(item,month,year);},0);
 
   // خانة 1: التقييمات السلبية
   html+='<div style="background:#FEF2F2;border-radius:9px;padding:10px;text-align:center;">';
