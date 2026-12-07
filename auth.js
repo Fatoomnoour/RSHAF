@@ -4,7 +4,7 @@
 // لوحة الأرقام نفسها، لكن كلمة السر ما تنحفظ في الكود ولا في القاعدة.
 // كل كلمة سر (10 أرقام) لها حساب في Firebase Authentication:
 //   الإيميل = بصمة SHA-256 لكلمة السر (ما يكشفها)، وكلمة المرور = كلمة السر نفسها.
-// صلاحية كل حساب محفوظة في roles/{uid} = {role:'super'|'supervisor', empId}
+// صلاحية كل حساب محفوظة في roles/{uid} = {role:'super'|'supervisor'|'branch'|'integration', empId, branchId}
 // وقواعد Firestore (firestore.rules) تمنع أي قراءة أو كتابة بدون دخول وصلاحية.
 // يحتاج المتغيرين KEY وFB معرّفين قبل تحميل هذا الملف.
 
@@ -83,5 +83,6 @@ async function authRoleOf(uid){
   if(r.status===404)return null;
   if(!r.ok){var e=new Error('تعذّر قراءة الصلاحية ('+r.status+')');e.status=r.status;throw e;}
   var d=await r.json(),f=d.fields||{};
-  return {role:f.role&&f.role.stringValue||'',empId:f.empId&&f.empId.stringValue||''};
+  var g=function(k){return f[k]&&f[k].stringValue||'';};
+  return {role:g('role'),empId:g('empId'),branchId:g('branchId'),branchName:g('branchName')};
 }

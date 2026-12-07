@@ -153,6 +153,7 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
   <div class="topbar">
     <div class="tbtitle">نظام رشف</div>
     <div style="display:flex;align-items:center;gap:9px;">
+      <span id="ops-bell" onclick="opsBellOpen()" title="مهام فاتت اليوم" style="display:none;cursor:pointer;font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;color:#DC2626;background:#FEF2F2;border:1px solid #FCA5A5;"></span>
       <span class="rtag">مدير عام</span>
       <span class="xbtn" onclick="doLogout()">خروج</span>
     </div>
@@ -228,6 +229,24 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
 </div>
 
 <!-- TASKS PAGE -->
+<div id="pg-ops" class="pg">
+  <div class="bbar">
+    <button class="bbtn" onclick="go('pg-home')">&#8592;</button>
+    <span class="btitle">مهام الفروع اليومية</span>
+    <div></div>
+  </div>
+  <div class="body" id="ops-body"><div class="load-st">جاري التحميل...</div></div>
+</div>
+<div id="pg-branch" class="pg">
+  <div class="topbar">
+    <div class="tbtitle" id="br-title">الفرع</div>
+    <div style="display:flex;align-items:center;gap:9px;">
+      <span class="rtagg">فرع</span>
+      <span class="xbtn" onclick="doLogout()">خروج</span>
+    </div>
+  </div>
+  <div class="body" id="br-body"><div class="load-st">جاري التحميل...</div></div>
+</div>
 <div id="pg-tasks" class="pg">
   <div class="bbar">
     <button class="bbtn" onclick="go('pg-home')">&#8592;</button>
@@ -368,6 +387,7 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
 </div>
 
 <script src="auth.js"></script>
+<script src="ops.js"></script>
 <script>
 // ── Branch ID Helpers ──
 function genBranchId(){return 'br_'+Date.now()+'_'+Math.random().toString(36).slice(2,6);}
@@ -395,6 +415,7 @@ var MODS=[
   {id:'pdf_records',   n:'السجلات المحفوظة',  i:'📄', pts:false,always:true},
   {id:'licenses',      n:'تراخيص الفروع',       i:'📋', pts:false,always:true},
   {id:'requests',      n:'الطلبات',              i:'🛠️', pts:false,always:true},
+  {id:'ops_tasks',     n:'مهام الفروع اليومية', i:'🗓️', pts:false,adminOnly:true},
 ];
 
 var PLATFORMS=['جاهز','هنقر','نينجا','كيتا','جوجل ماب','دلفركت','أوردر أونلاين'];
@@ -428,7 +449,11 @@ async function doLogin(){
     catch(e){authSignOut();_loginErr('تعذّر الاتصال بالخادم — '+(e&&e.message||'')+'. حاول بعد قليل');return;}
     if(r&&r.role==='super'){
       curRole='super';curUser=null;
-      go('pg-home');buildHome();loadAll();return;
+      go('pg-home');buildHome();loadAll().then(function(){opsBellRefresh();});return;
+    }
+    if(r&&r.role==='branch'&&r.branchId){
+      curRole='branch';curUser=null;curBranch={id:r.branchId,name:r.branchName||''};
+      go('pg-branch');opsBranchInit();return;
     }
     if(r&&r.role==='supervisor'&&r.empId){
       try{await loadEmpsOnly();}catch(e){authSignOut();_loginErr('تعذّر الاتصال بالخادم — '+(e&&e.message||'')+'. حاول بعد قليل');return;}
@@ -445,7 +470,7 @@ async function doLogin(){
   }finally{_loggingIn=false;upd();}
 }
 
-function doLogout(){p='';upd();authSignOut();fbInvalidate();emps=[];curRole='super';curUser=null;go('pg-login');}
+function doLogout(){clearTimeout(_opsBellT);var _b=document.getElementById('ops-bell');if(_b)_b.style.display='none';p='';upd();authSignOut();fbInvalidate();emps=[];curRole='super';curUser=null;curBranch=null;closeM();go('pg-login');}
 
 // ── NAV ──
 function go(id){var el=document.getElementById(id);if(!el){console.error('Page not found:',id);return;}document.querySelectorAll('.pg').forEach(function(x){x.classList.remove('on');});el.classList.add('on');}
@@ -715,6 +740,7 @@ function modClick(id,n,ico){
   else if(id==='pdf_records'){go('pg-pdf-records');initPDFRecordsAdmin();}
   else if(id==='licenses'){go('pg-licenses');initLicensesAdmin();}
   else if(id==='requests'){openRequestsAdmin();}
+  else if(id==='ops_tasks'){go('pg-ops');initOpsAdmin();}
   else{document.getElementById('coming-title').textContent=n;document.getElementById('coming-icon').textContent=ico;go('pg-coming');}
 }
 
@@ -789,7 +815,7 @@ function expBadge(ds){if(!ds)return'';var d=new Date(ds),n=new Date();n.setHours
 async function delEmp(id,name){if(!confirm('حذف '+name+'؟'))return;var de=emps.find(function(x){return x.id===id;});if(de&&de.authUid){try{await fbDel('roles',de.authUid);}catch(e){}}await fbDel('employees',id);emps=emps.filter(function(x){return x.id!==id;});renderEmps();openSettings('sups');}
 
 // ── ADD/EDIT EMP ──
-function buildMT(){return MODS.filter(function(m){return !m.always;}).map(function(m){return'<div class="mt '+(selM[m.id]?'on':'')+'" onclick="togM(\''+m.id+'\')"><span class="mtico">'+m.i+'</span><span class="mtname">'+m.n+'</span><div class="mtchk">'+(selM[m.id]?'✓':'')+'</div></div>';}).join('');}
+function buildMT(){return MODS.filter(function(m){return !m.always&&!m.adminOnly;}).map(function(m){return'<div class="mt '+(selM[m.id]?'on':'')+'" onclick="togM(\''+m.id+'\')"><span class="mtico">'+m.i+'</span><span class="mtname">'+m.n+'</span><div class="mtchk">'+(selM[m.id]?'✓':'')+'</div></div>';}).join('');}
 function buildPT(pts){var act=MODS.filter(function(m){return selM[m.id]&&m.pts;});if(!act.length)return'<div style="color:#8E8E93;font-size:11px;padding:6px 0;">فعّل أقساماً لتحديد نقاطها</div>';return act.map(function(m){return'<div class="prow"><span style="font-size:14px;">'+m.i+'</span><span style="font-size:11px;flex:1;">'+m.n+'</span><input class="ptinp" type="number" id="pt-'+m.id+'" value="'+(pts[m.id]||10)+'" min="0" max="100"/><span style="font-size:10px;color:#8E8E93;"> نقطة</span></div>';}).join('');}
 function togM(id){var cp={};MODS.forEach(function(m){var x=document.getElementById('pt-'+m.id);if(x)cp[m.id]=x.value;});selM[id]=!selM[id];if(!selM[id])delete selM[id];document.getElementById('mt-grid').innerHTML=buildMT();document.getElementById('pt-grid').innerHTML=buildPT(cp);}
 function gpFn(){document.getElementById('m-pin').value=Array.from({length:10},function(){return Math.floor(Math.random()*10);}).join('');}

@@ -4,6 +4,7 @@ rules_version = '2';
 // - الدخول وحده ما يكفي: لازم يكون للحساب صلاحية في roles/{uid}.
 // - roles يعدّلها المدير العام فقط، وكل واحد يقرأ صلاحيته.
 // - حساب الربط (integration) يقرأ البيانات (للنسخة الاحتياطية) ويكتب في imports فقط.
+// - حساب الفرع (branch) يقرأ القوائم والجدولة، ويقرأ ويسجّل تنفيذ مهام فرعه فقط.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -16,6 +17,24 @@ service cloud.firestore {
     match /roles/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isSuper());
       allow write: if isSuper();
+    }
+
+    function isBranch() { return hasRole() && role() == 'branch'; }
+    function myBranch() { return get(roleDoc()).data.branchId; }
+
+    match /opsLists/{docId} {
+      allow read: if isBranch();
+    }
+    match /opsSchedules/{docId} {
+      allow read: if isBranch();
+    }
+    match /opsRuns/{docId} {
+      allow read: if isBranch() && resource.data.branchId == myBranch();
+      allow create, update: if isBranch() && request.resource.data.branchId == myBranch()
+        && docId.matches('.*_' + myBranch() + '_[0-9]{4}-[0-9]{2}-[0-9]{2}');
+    }
+    match /opsPhotos/{docId} {
+      allow create: if isBranch() && request.resource.data.branchId == myBranch();
     }
 
     match /imports/{docId} {
