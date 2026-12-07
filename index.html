@@ -614,7 +614,27 @@ async function loadEmpsOnly(cb){
   if(cb)cb();
 }
 
+// ── إعدادات عامة (appConfig/main) ──
+var DEFAULT_REPORT_WA='966538233999'; // الرقم السابق، يُستخدم لين ينحفظ رقم من الإعدادات
+var _appCfg={};
+async function loadAppCfg(fresh){
+  try{var d=await fbGet('appConfig',fresh?{fresh:true}:null);_appCfg=(d||[]).find(function(x){return x.id==='main';})||{};}catch(e){}
+  return _appCfg;
+}
+function reportWa(){return (_appCfg.reportWa||DEFAULT_REPORT_WA).replace(/\D/g,'');}
+function _waNorm(v){v=String(v||'').replace(/\D/g,'');if(/^05\d{8}$/.test(v))v='966'+v.slice(1);if(/^5\d{8}$/.test(v))v='966'+v;return v;}
+async function saveReportWa(){
+  var el=document.getElementById('set-wa'),btn=document.getElementById('set-wa-btn');
+  var v=_waNorm(el.value);
+  if(!/^\d{10,15}$/.test(v)){alert('اكتب رقم جوال صحيح، مثل 05xxxxxxxx');return;}
+  btn.disabled=true;
+  await fbUp('appConfig','main',{reportWa:v,updatedAt:new Date().toISOString()});
+  _appCfg.reportWa=v;el.value=v;btn.disabled=false;btn.textContent='✅ انحفظ';
+  setTimeout(function(){btn.textContent='حفظ';},1500);
+}
+
 async function loadAll(){
+  loadAppCfg();
   var results=await Promise.all([
     fbGet('employees'),
     fbGet('subEmployees'),
@@ -677,11 +697,6 @@ async function loadAll(){
 }
 
 // ── HOME ──
-function buildHome(){
-  document.getElementById('mgrid').innerHTML=MODS.map(function(m){
-    return '<div class="mcard"'+(m.id==='licenses'||m.id==='requests'?' data-sec="'+m.id+'"':'')+' onclick="modClick(\''+m.id+'\',\''+m.n+'\',\''+m.i+'\')"><div class="mico">'+m.i+'</div><div class="mname">'+m.n+'</div></div>';
-  }).join('')+'<div class="mcard" onclick="openSettings()" style="border-color:#C7D2FE;background:#F5F5FF;"><div class="mico">⚙️</div><div class="mname">الإعدادات</div></div>';
-}
 function modClick(id,n,ico){
   if(id==='employees'){openSettings('sups');}
   else if(id==='monthly_review'){initMonthSel();renderReview();go('pg-review');}
@@ -1474,50 +1489,6 @@ function printMonthlyReviewById(el){
   var monthStr=sel?sel.value:'';
   if(empId&&monthStr)printMonthlyReview(empId,monthStr);
 }
-function printMonthlyReview(empId, monthStr){
-  var emp=emps.find(function(e){return e.id===empId;}); if(!emp)return;
-  var parts=monthStr.split('-');
-  var year=parseInt(parts[0]), month=parseInt(parts[1])-1;
-  var monthLabel=new Date(year,month,1).toLocaleDateString('ar',{year:'numeric',month:'long'});
-  var visitEval=evalVisits(emp,year,month);
-  var avg=visitEval.avg;
-  var c=avg>=90?'#16A34A':avg>=70?'#D97706':avg>=50?'#F97316':'#DC2626';
-
-  var weekRows=visitEval.weeks.map(function(wk){
-    var wc=wk.pct>=90?'#16A34A':wk.pct>=70?'#D97706':wk.pct>=50?'#F97316':'#DC2626';
-    return '<tr>'+
-      '<td style="padding:7px 10px;border-bottom:1px solid #F2F2F7;">'+wk.start+' ← '+wk.end+(wk.fullWeek?'':' <span style="font-size:10px;color:#8E8E93;">('+wk.workDays+' أيام)</span>')+'</td>'+
-      '<td style="padding:7px 10px;border-bottom:1px solid #F2F2F7;text-align:center;">'+wk.actual+' / '+wk.target+'</td>'+
-      '<td style="padding:7px 10px;border-bottom:1px solid #F2F2F7;text-align:center;font-weight:700;color:'+wc+';">'+wk.pct+'%</td>'+
-      '</tr>';
-  }).join('');
-
-  var html='<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8">'+
-    '<style>body{font-family:Tahoma,Arial;direction:rtl;padding:28px;font-size:13px;}'+
-    'h1{color:#5046E5;font-size:20px;margin-bottom:3px;}.sub{color:#8E8E93;font-size:12px;margin-bottom:18px;}'+
-    '.score{font-size:48px;font-weight:900;color:'+c+';}'+
-    'table{width:100%;border-collapse:collapse;}th{background:#5046E5;color:#fff;padding:9px 10px;text-align:right;}'+
-    '.st{font-size:13px;font-weight:700;color:#5046E5;margin:16px 0 8px;}</style></head><body>'+
-    '<h1>📊 التقييم الشهري</h1>'+
-    '<div class="sub">'+emp.name+' · '+(emp.role||'مشرف')+' · '+monthLabel+'</div>'+
-    '<div style="background:#F9F9FB;border-radius:12px;padding:18px;margin-bottom:20px;display:flex;align-items:center;gap:20px;">'+
-    '<div class="score">'+avg+'%</div>'+
-    '<div><div style="font-size:15px;font-weight:600;">الزيارات الأسبوعية</div>'+
-    '<div style="font-size:12px;color:#8E8E93;margin-top:3px;">'+(avg>=90?'ممتاز':avg>=70?'جيد جداً':avg>=50?'جيد':'يحتاج تحسين')+'</div></div></div>'+
-    '<div class="st">تفصيل الأسابيع</div>'+
-    '<table><thead><tr><th>الأسبوع</th><th style="text-align:center;">الزيارات</th><th style="text-align:center;">النسبة</th></tr></thead>'+
-    '<tbody>'+weekRows+'</tbody>'+
-    '<tfoot><tr style="background:#F9F9FB;font-weight:700;">'+
-    '<td style="padding:8px 10px;">المتوسط الشهري</td>'+
-    '<td></td><td style="padding:8px 10px;text-align:center;color:'+c+';">'+avg+'%</td>'+
-    '</tr></tfoot></table>'+
-    '</body></html>';
-
-  var w=window.open('','_blank');
-  if(!w){alert('فعّل النوافذ المنبثقة');return;}
-  w.document.write(html);w.document.close();
-  setTimeout(function(){w.print();},400);
-}
 
 
 
@@ -1814,24 +1785,6 @@ function exportAdminReport(){
   w.document.write(html);w.document.close();setTimeout(function(){w.print();},500);
 }
 
-function sendReportWhatsApp(){
-  var empId=window._rptEmpId,date=window._rptDate,visited=window._rptVisited||[];
-  var emp=emps.find(function(e){return e.id===empId;})||curUser;
-  var rptKey=empId+'_'+date+'_rpt';var report=dailyReports[rptKey]||{};
-  var dayVisits=visitsList.filter(function(v){return v.empId===empId&&v.date===date;});
-  var dateLabel=new Date(date).toLocaleDateString('ar',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
-  var msg='📋 *التقرير اليومي*\n👤 '+emp.name+'\n📅 '+dateLabel+'\n━━━━━━━━━━━━\n\n🏪 *الفروع المزارة*\n';
-  visited.forEach(function(obj){
-    var b=obj.b,i=obj.i;var brV=dayVisits.filter(function(v){return vMatchBranch(v,b&&b.branchId||'',i);});
-    var hasMorn=brV.some(function(v){return v.time==='morning';});var hasEve=brV.some(function(v){return v.time==='evening';});
-    msg+='• '+b.name+(b.region?' ('+b.region+')':'')+' — '+(hasMorn?'☀️ ':'')+(hasEve?'🌙 ':'')+brV.length+' زيارة\n';
-    brV.forEach(function(v){if(v.note)msg+='  └ '+(v.time==='morning'?'☀️':'🌙')+' '+v.note+'\n';});
-  });
-  if(report.generalNote)msg+='\n📝 *ملاحظات عامة*\n'+report.generalNote+'\n';
-  msg+='\n📊 *المنصات*\n';
-  PLATFORMS.forEach(function(pl){var sk='plt_'+pl.replace(/ /g,'_');msg+='• '+pl+': '+(report[sk]||'—')+'\n';});
-  window.open('https://wa.me/966538233999?text='+encodeURIComponent(msg),'_blank');
-}
 
 
 // ── INIT VISITS/DAILY ──
@@ -2733,7 +2686,7 @@ function sendReportWhatsApp(){
   if(report.generalNote)msg+='\n📝 *ملاحظات عامة*\n'+report.generalNote+'\n';
   msg+='\n📊 *المنصات*\n';
   PLATFORMS.forEach(function(pl){var sk='plt_'+pl.replace(/ /g,'_');msg+='• '+pl+': '+(report[sk]||'—')+'\n';});
-  window.open('https://wa.me/966538233999?text='+encodeURIComponent(msg),'_blank');
+  window.open('https://wa.me/'+reportWa()+'?text='+encodeURIComponent(msg),'_blank');
 }
 
 function printMonthlyReview(empId,monthStr){
@@ -2819,85 +2772,7 @@ function initSupReview(body){
   });
 }
 
-function refreshSupReview(){var b=document.getElementById('sup-mod-body');if(b)renderSupReview(b);}
 
-function renderSupReview(body){
-  if(!curUser)return;
-  var emp=curUser;
-
-  // ── فلتر الشهر ──
-  var prevMonthStr='';
-  var prevSel=body.querySelector&&body.querySelector('#sup-rev-month');
-  if(prevSel)prevMonthStr=prevSel.value;
-  if(!prevMonthStr){var n=new Date();prevMonthStr=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0');}
-
-  var selHtml='<select class="finp" id="sup-rev-month" onchange="refreshSupReview()" style="margin-bottom:14px;">';
-  var nd=new Date();
-  for(var i=0;i<12;i++){
-    var d=new Date(nd.getFullYear(),nd.getMonth()-i,1);
-    var v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
-    var l=d.toLocaleDateString('ar',{year:'numeric',month:'long'});
-    selHtml+='<option value="'+v+'"'+(v===prevMonthStr?' selected':'')+'>'+l+'</option>';
-  }
-  selHtml+='</select>';
-
-  var parts=prevMonthStr.split('-');
-  var year=parseInt(parts[0]),month=parseInt(parts[1])-1;
-
-  // ── احسب كل قسم ──
-  var sections=_calcSupSections(emp,year,month);
-  var totalPts=sections.reduce(function(s,x){return s+x.pts;},0);
-  var earnedPts=sections.reduce(function(s,x){return s+x.earned;},0);
-  var deductions=sections.reduce(function(s,x){return s+(x.deduction||0);},0);
-  var finalPts=Math.max(0,earnedPts-deductions);
-  var finalPct=totalPts>0?Math.min(100,Math.round(finalPts/totalPts*100)):0;
-
-  var fc=finalPct>=90?'#16A34A':finalPct>=70?'#D97706':finalPct>=50?'#F97316':'#DC2626';
-  var grade=finalPct>=90?'ممتاز 🌟':finalPct>=70?'جيد جداً ✓':finalPct>=50?'جيد':'يحتاج تحسين';
-
-  var h=selHtml;
-
-  // ── بطاقة الإجمالي ──
-  var dash=Math.round(201.1*finalPct/100);
-  h+='<div style="background:#fff;border-radius:14px;border:2px solid '+fc+';padding:16px;margin-bottom:14px;text-align:center;">';
-  h+='<div style="position:relative;width:90px;height:90px;margin:0 auto 8px;">';
-  h+='<svg width="90" height="90" style="transform:rotate(-90deg);">'+
-    '<circle cx="45" cy="45" r="36" fill="none" stroke="#E5E5EA" stroke-width="9"/>'+
-    '<circle cx="45" cy="45" r="36" fill="none" stroke="'+fc+'" stroke-width="9" stroke-dasharray="'+dash+' 226.2" stroke-linecap="round"/>'+
-    '</svg>';
-  h+='<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);">';
-  h+='<div style="font-size:20px;font-weight:900;color:'+fc+';">'+finalPct+'%</div></div></div>';
-  h+='<div style="font-size:15px;font-weight:700;margin-bottom:2px;">التقييم الشهري الإجمالي</div>';
-  h+='<div style="font-size:12px;color:#8E8E93;">'+grade+'</div>';
-  if(deductions>0)h+='<div style="font-size:11px;color:#DC2626;margin-top:4px;">خصومات: −'+deductions.toFixed(1)+' نقطة</div>';
-  h+='<div style="font-size:11px;color:#636366;margin-top:2px;">'+finalPts.toFixed(1)+' / '+totalPts+' نقطة</div>';
-  h+='</div>';
-
-  // ── تفاصيل الأقسام ──
-  h+='<div class="sechd">تفاصيل الأقسام</div>';
-  sections.forEach(function(sec){
-    if(sec.hidden)return;
-    var sc=sec.pct>=90?'#16A34A':sec.pct>=70?'#D97706':sec.pct>=50?'#F97316':'#DC2626';
-    h+='<div style="background:#fff;border-radius:12px;border:1px solid #E5E5EA;padding:12px;margin-bottom:8px;">';
-    h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">';
-    h+='<div style="display:flex;align-items:center;gap:6px;"><span style="font-size:16px;">'+sec.icon+'</span><span style="font-size:13px;font-weight:600;">'+sec.label+'</span></div>';
-    h+='<div style="text-align:left;">';
-    if(sec.deduction>0)h+='<div style="font-size:10px;color:#DC2626;">−'+sec.deduction.toFixed(1)+' خصم</div>';
-    h+='<div style="font-size:15px;font-weight:800;color:'+sc+';">'+sec.earned.toFixed(1)+'/'+sec.pts+'</div></div>';
-    h+='</div>';
-    h+='<div style="height:5px;background:#E5E5EA;border-radius:3px;overflow:hidden;margin-bottom:5px;">';
-    h+='<div style="height:100%;width:'+Math.min(100,sec.pct)+'%;background:'+sc+';border-radius:3px;"></div></div>';
-    h+='<div style="display:flex;justify-content:space-between;">';
-    h+='<span style="font-size:10px;color:#8E8E93;">'+sec.detail+'</span>';
-    h+='<span style="font-size:11px;font-weight:700;color:'+sc+';">'+sec.pct+'%</span>';
-    h+='</div></div>';
-  });
-
-  body.innerHTML=h;
-  // re-bind month selector
-  var sel=body.querySelector('#sup-rev-month');
-  if(sel)sel.addEventListener('change',refreshSupReview);
-}
 
 // ── حساب أقسام التقييم لمشرف ──
 function _calcSupSections(emp,year,month){
@@ -5036,11 +4911,6 @@ function printPDF(){
 // صفحة السجلات المحفوظة — للرجوع لأي تقييم
 // ══════════════════════════════════════════════════════════
 
-async function initPDFRecordsAdmin(){
-  var body=document.getElementById('pdf-records-body');
-  if(!body)return;
-  await initPDFRecords(body);
-}
 
 async function initPDFRecords(body){
   body.innerHTML='<div class="load-st">جاري التحميل...</div>';
@@ -6315,10 +6185,6 @@ function decodeHtmlEntities(str){
   return str.replace(/&#(\d+);/g,function(_,n){return String.fromCharCode(parseInt(n));})
             .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
 }
-function decodeHtmlEntities(str){
-  return str.replace(/&#(\d+);/g,function(_,n){return String.fromCharCode(parseInt(n));})
-            .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
-}
 
 function parseAsText(text){
   var rows=[];
@@ -6729,7 +6595,6 @@ function renderSupSalesResults(){
 //    - تعليقات المنتج (سلبي): −50 من 50 | تقييمات الموظف (إيجابي/سلبي)
 // النسبة = مجموع النقاط / 300 × 100%
 
-var _bonusData=[];       // {branchId,branchName,month,year,bnd1,bnd2,bnd3,bnd4...}
 var _bonusReviews=[];    // Excel reviews data
 
 // ══ نظام البونص ══
@@ -8193,49 +8058,9 @@ async function xSaveModal(empId,wk){
 }
 
 // ── نافذة طلب إعفاء المشرف ──
-function openExemptRequestFn(){
-  var empId=window._supEmpId||(curUser&&curUser.id);
-  var wk=window._supWeekKey||getWeekKey();
-  if(!empId||!wk){alert('خطأ في تحديد المشرف');return;}
-  xOpenRequestModal(empId,wk);
-}
 
-function xOpenRequestModal(empId,wk){
-  var parts=wk.split('-');
-  var y=parseInt(parts[0]),m=parseInt(parts[1])-1,d=parseInt(parts[2]);
-  var AR=['السبت','الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة'];
-  var html='<div class="shtitle">⚡ طلب إعفاء من زيارة</div>';
-  html+='<div style="font-size:11px;color:#8E8E93;text-align:center;margin-bottom:12px;">'+getWeekLabelForKey(wk)+'</div>';
-  html+='<label class="flbl">اليوم</label><select class="finp" id="xr-day">';
-  for(var i=0;i<7;i++){
-    var dd=new Date(y,m,d+i);
-    var ds=dd.getFullYear()+'-'+pad(dd.getMonth()+1)+'-'+pad(dd.getDate());
-    html+='<option value="'+ds+'">'+AR[i]+' '+pad(dd.getDate())+'/'+pad(dd.getMonth()+1)+'</option>';
-  }
-  html+='</select>';
-  html+='<label class="flbl">السبب *</label>';
-  html+='<textarea class="finp" id="xr-reason" rows="3" style="resize:none;height:70px;" placeholder="اذكر السبب..."></textarea>';
-  html+='<div class="fbrow"><button class="fcancel" onclick="closeM()">إلغاء</button>';
-  html+='<button class="fok" id="fok" onclick="xSubmitFromModal()">إرسال</button></div>';
-  window._xrEmpId=empId;window._xrWk=wk;
-  showM(html);
-}
 
 function xSubmitFromModal(){xSubmitRequest(window._xrEmpId,window._xrWk);}
-async function xSubmitRequest(empId,wk){
-  var date=(document.getElementById('xr-day')||{value:''}).value;
-  var reason=(document.getElementById('xr-reason')||{value:''}).value.trim();
-  if(!reason){alert('السبب مطلوب');return;}
-  var btn=document.getElementById('fok');if(btn){btn.disabled=true;btn.textContent='جاري...';}
-  var data={empId:empId,weekKey:wk,date:date,reason:reason,status:'pending',createdAt:new Date().toISOString()};
-  var r=await fbAdd('exemptRequests',data);
-  var docId=r&&r.name?r.name.split('/').pop():'';
-  data._docId=docId;data.id=docId;
-  (window._exemptRequests=window._exemptRequests||[]).push(data);
-  closeM();
-  var body=document.getElementById('sup-mod-body');if(body)renderSupVisitsPage(body);
-  alert('✓ تم إرسال الطلب — في انتظار موافقة صالح');
-}
 
 // موافقة الطلب
 async function xApproveRequest(docId){
@@ -8312,18 +8137,6 @@ async function xSubmitRequest(empId,wk){
   alert('✓ تم إرسال الطلب — في انتظار موافقة صالح');
 }
 
-function xApproveById(el){
-  var card=el.closest('[data-docid]');
-  var docId=card?card.getAttribute('data-docid'):el.getAttribute('data-docid')||'';
-  if(!docId){alert('خطأ: لم يتم العثور على معرف الطلب');return;}
-  approveExemptRequest(docId);
-}
-function xRejectById(el){
-  var card=el.closest('[data-docid]');
-  var docId=card?card.getAttribute('data-docid'):el.getAttribute('data-docid')||'';
-  if(!docId){alert('خطأ: لم يتم العثور على معرف الطلب');return;}
-  rejectExemptRequest(docId);
-}
 async function approveExemptRequest(docId){
   if(!docId){alert('خطأ: معرف الطلب غير موجود');return;}
   var req=(window._exemptRequests||[]).find(function(r){return (r._docId||r.id)===docId;});
@@ -9296,7 +9109,12 @@ function customFormsFor(emp){
 
 // ── واجهة المنشئ في الإعدادات ──
 function _setReportsHtml(){
-  var h='<button onclick="openFormEditor(\'\')" style="width:100%;padding:11px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px;">+ نموذج / تقرير جديد</button>';
+  var h='<div style="background:#fff;border-radius:13px;border:1px solid #E5E5EA;padding:13px;margin-bottom:14px;">'+
+    '<label class="flbl" for="set-wa">رقم واتساب استلام التقرير اليومي</label>'+
+    '<div style="display:flex;gap:8px;"><input class="finp" id="set-wa" type="tel" inputmode="numeric" value="'+reportWa()+'" style="margin-bottom:0;direction:ltr;text-align:left;"/>'+
+    '<button id="set-wa-btn" onclick="saveReportWa()" style="flex:none;padding:0 16px;background:#5046E5;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">حفظ</button></div>'+
+    '<div style="font-size:11px;color:#8E8E93;margin-top:6px;">التقرير اليومي للمشرفين يفتح واتساب على هذا الرقم.</div></div>';
+  h+='<button onclick="openFormEditor(\'\')" style="width:100%;padding:11px;background:#5046E5;color:#fff;border:none;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px;">+ نموذج / تقرير جديد</button>';
   h+='<div style="font-size:11px;color:#8E8E93;margin-bottom:10px;line-height:1.6;">النماذج الحالية مأخوذة من البرنامج كما هي. تعديل البنود يسري على التقييمات الجديدة فقط، والتقييمات السابقة تبقى ببنودها.</div>';
   [['النماذج الأساسية',false],['نماذج مضافة',true]].forEach(function(g){
     var keys=allFormKeys().filter(function(k){return (k.indexOf('custom_')===0)===g[1];});
