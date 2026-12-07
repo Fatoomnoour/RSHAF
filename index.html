@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>نظام رشف</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#5046E5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="نظام رشف">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:Arial,Tahoma,sans-serif;}
 body{background:#F2F2F7;min-height:100vh;direction:rtl;}
@@ -386,8 +391,10 @@ body{background:#F2F2F7;min-height:100vh;direction:rtl;}
   </div>
 </div>
 
+<script src="config.js"></script>
 <script src="auth.js"></script>
 <script src="ops.js"></script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 <script>
 // ── Branch ID Helpers ──
 function genBranchId(){return 'br_'+Date.now()+'_'+Math.random().toString(36).slice(2,6);}
@@ -395,8 +402,9 @@ function vMatchBranch(v,brId,idx){if(brId&&v.branchId)return v.branchId===brId;r
 function eBranchMatch(e,brId,idx){if(_validId(brId)&&_validId(e.branchId))return e.branchId===brId;return parseInt(e.branchIdx)===parseInt(idx);}
 
 
-var FB=window.RS_FB||'https://firestore.googleapis.com/v1/projects/rshaf-system/databases/(default)/documents';
-var KEY='AIzaSyDmZl0xEqSfc7lJLeKTc-2R4INXb1d8xZ8';
+var FB=window.RS_FB||'https://firestore.googleapis.com/v1/projects/'+RS_CONFIG.projectId+'/databases/(default)/documents';
+var KEY=window.RS_KEY||RS_CONFIG.apiKey;
+if(!window.RS_FB&&!RS_CONFIG.projectId)document.addEventListener('DOMContentLoaded',function(){document.body.insertAdjacentHTML('afterbegin','<div style="background:#FEF2F2;color:#B91C1C;padding:12px;text-align:center;font-weight:700;">النسخة ما انربطت بقاعدة البيانات — عبّ ملف config.js</div>');});
 var MODS=[
   {id:'employees',   n:'الموظفون',           i:'👥', pts:false},
   {id:'visits',      n:'الزيارات الأسبوعية', i:'🗺️', pts:true},

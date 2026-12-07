@@ -65,9 +65,11 @@ button:disabled{opacity:.5}
 </div>
 </div>
 
+<script src="config.js"></script>
 <script>
-var FB=window.RS_FB||'https://firestore.googleapis.com/v1/projects/rshaf-system/databases/(default)/documents';
-var KEY='AIzaSyDmZl0xEqSfc7lJLeKTc-2R4INXb1d8xZ8';
+var FB=window.RS_FB||'https://firestore.googleapis.com/v1/projects/'+RS_CONFIG.projectId+'/databases/(default)/documents';
+var KEY=window.RS_KEY||RS_CONFIG.apiKey;
+if(!window.RS_FB&&!RS_CONFIG.projectId)document.addEventListener('DOMContentLoaded',function(){document.body.insertAdjacentHTML('afterbegin','<div style="background:#FEF2F2;color:#B91C1C;padding:12px;text-align:center;font-weight:700;">النسخة ما انربطت بقاعدة البيانات — عبّ ملف config.js</div>');});
 </script>
 <script src="auth.js"></script>
 <script>
